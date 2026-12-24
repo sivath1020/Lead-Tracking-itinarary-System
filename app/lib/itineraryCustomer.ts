@@ -21,7 +21,11 @@ export async function readItineraryCustomerForSave(
   leadScope: Prisma.LeadWhereInput,
 ) {
   // Lead edits lock this row before updating itineraries. Use the same lock order here.
-  await tx.$queryRaw`SELECT id FROM \`Lead\` WHERE id = ${leadId} FOR UPDATE`;
+  if (process.env.DATABASE_URL?.startsWith("mysql")) {
+    await tx.$queryRaw`SELECT id FROM \`Lead\` WHERE id = ${leadId} FOR UPDATE`;
+  } else {
+    await tx.$queryRaw`SELECT id FROM "Lead" WHERE id = ${leadId} FOR UPDATE`;
+  }
   const lead = await tx.lead.findFirst({
     where: { id: leadId, ...leadScope },
     select: {

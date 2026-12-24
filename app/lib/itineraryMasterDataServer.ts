@@ -19,16 +19,13 @@ export function canManageMasterData(role: string) {
 }
 
 export async function listMasterEntries() {
-  const [entries, bedRows] = await Promise.all([
-    prisma.itineraryMasterEntry.findMany({
-      include: masterEntryInclude, orderBy: [{ kind: "asc" }, { name: "asc" }],
-    }),
-    prisma.$queryRaw<Array<{ id: string; bedSharing: string | null }>>`SELECT id, bedSharing FROM ItineraryMasterEntry`.catch(() => []),
-  ]);
-  const bedMap = new Map(bedRows.map((row) => [row.id, row.bedSharing]));
+  const entries = await prisma.itineraryMasterEntry.findMany({
+    include: masterEntryInclude,
+    orderBy: [{ kind: "asc" }, { name: "asc" }],
+  });
   return entries.map((entry) => ({
     ...entry,
     kind: entry.kind as MasterType,
-    bedSharing: bedMap.get(entry.id) ?? null,
+    bedSharing: entry.bedSharing ?? null,
   }));
 }
