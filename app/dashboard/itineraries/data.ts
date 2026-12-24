@@ -27,15 +27,7 @@ export async function getItineraryAccess() {
     session.role === "SUB_ADMIN" ||
     session.role === "MANAGER";
 
-  const itineraryScope: Prisma.ItineraryWhereInput = isAdminView
-    ? {}
-    : {
-      OR: [
-        { owner_id: session.id },
-        { advisor_id: session.id },
-        { lead: { is: leadScope } },
-      ],
-    };
+  const itineraryScope: Prisma.ItineraryWhereInput = {};
   return {
     ownerId: session.id,
     role: session.role,

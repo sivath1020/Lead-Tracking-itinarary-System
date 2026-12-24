@@ -63,3 +63,63 @@ export function masterEntryHasRates(kind: MasterType) {
 export function formatMasterPrice(price: number) {
   return new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" }).format(price);
 }
+
+export function filterMasterOptionsByDestination(
+  entries: MasterEntry[],
+  destination: string,
+  kind: "HOTEL" | "TRANSPORT",
+  hotelCategory?: string,
+) {
+  const dest = destination.trim().toLowerCase();
+  const cat = (hotelCategory ?? "").trim().toLowerCase();
+  const locations = entries.filter((e) => e.kind === "LOCATION");
+  const allOfKind = entries.filter((e) => e.kind === kind);
+
+  let matched = allOfKind;
+  if (dest) {
+    const directMatchedLocs = locations.filter(
+      (loc) =>
+        loc.name.trim().toLowerCase() === dest ||
+        loc.name.trim().toLowerCase().includes(dest) ||
+        dest.includes(loc.name.trim().toLowerCase()),
+    );
+    const matchedIds = new Set(directMatchedLocs.map((l) => l.id));
+    for (const loc of locations) {
+      if (loc.locationId && matchedIds.has(loc.locationId)) {
+        matchedIds.add(loc.id);
+      }
+    }
+    if (matchedIds.size > 0) {
+      const scoped = allOfKind.filter(
+        (item) =>
+          (item.locationId && matchedIds.has(item.locationId)) ||
+          (item.location?.name && item.location.name.trim().toLowerCase().includes(dest)),
+      );
+      if (scoped.length > 0) {
+        matched = scoped;
+      }
+    }
+  }
+
+  if (kind === "HOTEL" && cat) {
+    matched = matched.filter(
+      (item) => (item.hotelCategory ?? "").trim().toLowerCase() === cat,
+    );
+  }
+
+  return [...matched]
+    .sort((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" }))
+    .map((entry) => ({
+      id: entry.id,
+      name: entry.name,
+      category: entry.hotelCategory ?? "",
+      subtitle: [
+        entry.location?.name,
+        entry.hotelCategory,
+        entry.seasonalPrice ? `Season ${formatMasterPrice(entry.seasonalPrice)}` : null,
+        entry.offSeasonPrice ? `Off-Season ${formatMasterPrice(entry.offSeasonPrice)}` : null,
+      ]
+        .filter(Boolean)
+        .join(" · "),
+    }));
+}

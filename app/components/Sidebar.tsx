@@ -3,7 +3,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
-import { Briefcase, CheckSquare, Columns, FileSpreadsheet, Map, X } from "lucide-react";
+import { CheckSquare, FileSpreadsheet, X } from "lucide-react";
 
 interface SidebarProps {
   role: string;
@@ -23,8 +23,8 @@ export default function Sidebar({ role, isOpen = false, desktopCollapsed = false
           { name: "Dashboard", href: "/dashboard", icon: "/images/sidebar-dashboard.png" },
           { name: "All Leads", href: "/dashboard/leads", icon: "/images/sidebar-all-leads.png" },
           { name: "Lost Leads", href: "/dashboard/leads/lost", icon: "/images/sidebar-lost-leads.png" },
-          { name: "Itineraries", href: "/dashboard/itineraries", icon: Map },
-          { name: "Pipeline", href: "/dashboard/pipeline", icon: Columns },
+          { name: "Itineraries", href: "/dashboard/itineraries", icon: "/images/itineraries-icon.png?v=2" },
+          { name: "Pipeline", href: "/dashboard/pipeline", icon: "/images/sidebar-pipeline.png" },
           { name: "Users", href: "/dashboard/users", icon: "/images/sidebar-users.png" },
           { name: "Branches", href: "/dashboard/branches", icon: "/images/sidebar-branches.png" },
           ...(role === "ADMIN" ? [{ name: "Rate Sheet", href: "/dashboard/rate-sheet", icon: FileSpreadsheet }] : []),
@@ -35,7 +35,7 @@ export default function Sidebar({ role, isOpen = false, desktopCollapsed = false
         return [
           { name: "Dashboard", href: "/dashboard", icon: "/images/sidebar-dashboard.png" },
           { name: "All Leads", href: "/dashboard/leads", icon: "/images/sidebar-all-leads.png" },
-          { name: "Pipeline", href: "/dashboard/pipeline", icon: Columns },
+          { name: "Pipeline", href: "/dashboard/pipeline", icon: "/images/sidebar-pipeline.png" },
           { name: "Users", href: "/dashboard/users", icon: "/images/sidebar-users.png" },
           { name: "Branches", href: "/dashboard/branches", icon: "/images/sidebar-branches.png" },
           { name: "Reports", href: "/dashboard/reports", icon: "/images/sidebar-reports.png" },
@@ -45,18 +45,19 @@ export default function Sidebar({ role, isOpen = false, desktopCollapsed = false
         return [
           { name: "Dashboard", href: "/dashboard", icon: "/images/sidebar-dashboard.png" },
           { name: "My Team Leads", href: "/dashboard/leads", icon: "/images/sidebar-all-leads.png" },
-          { name: "My Leads", href: "/dashboard/leads/my-leads", icon: Briefcase },
+          { name: "My Leads", href: "/dashboard/leads/my-leads", icon: "/images/sidebar-my-leads.png" },
           { name: "Converted", href: "/dashboard/converted", icon: CheckSquare },
           { name: "Employees", href: "/dashboard/users", icon: "/images/sidebar-users.png" },
-          { name: "Pipeline", href: "/dashboard/pipeline", icon: Columns },
+          { name: "Pipeline", href: "/dashboard/pipeline", icon: "/images/sidebar-pipeline.png" },
           { name: "Reports", href: "/dashboard/reports", icon: "/images/sidebar-reports.png" },
         ];
       case "EMPLOYEE":
       case "FREELANCE":
         return [
           { name: "Dashboard", href: "/dashboard", icon: "/images/sidebar-dashboard.png" },
-          { name: "My Leads", href: "/dashboard/leads/my-leads", icon: Briefcase },
+          { name: "My Leads", href: "/dashboard/leads/my-leads", icon: "/images/sidebar-my-leads.png" },
           { name: "Converted", href: "/dashboard/converted", icon: CheckSquare },
+          { name: "Itineraries", href: "/dashboard/itineraries", icon: "/images/itineraries-icon.png?v=2" },
           { name: "Lost", href: "/dashboard/lost", icon: "/images/sidebar-lost-leads.png" },
           { name: "Reports", href: "/dashboard/reports", icon: "/images/sidebar-reports.png" },
         ];
@@ -67,7 +68,7 @@ export default function Sidebar({ role, isOpen = false, desktopCollapsed = false
 
   const links = getLinks();
   if (!links.some((link) => link.href === "/dashboard/itineraries")) {
-    links.splice(1, 0, { name: "Itineraries", href: "/dashboard/itineraries", icon: Map });
+    links.splice(1, 0, { name: "Itineraries", href: "/dashboard/itineraries", icon: "/images/itineraries-icon.png?v=2" });
   }
 
   return (

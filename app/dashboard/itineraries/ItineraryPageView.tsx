@@ -20,6 +20,12 @@ const itineraryLeadSelect = {
   destination_type: true,
   departure_city: true,
   travel_date: true,
+  hotel_category: true,
+  hotel_preference: true,
+  season_type: true,
+  vehicle_preference: true,
+  pickup_location: true,
+  drop_location: true,
   adults: true,
   children: true,
   child_ages: true,
@@ -96,7 +102,7 @@ export default async function ItineraryPageView({
     redirect(`/dashboard/itineraries/customer${qs ? `?${qs}` : ""}`);
   }
 
-  const [itineraries, allBranches, leads, advisors] = await Promise.all([
+  const [itineraries, allBranches, masterLocations, leads, advisors] = await Promise.all([
     editing
       ? Promise.resolve([])
       : prisma.itinerary.findMany({
@@ -136,11 +142,18 @@ export default async function ItineraryPageView({
           },
         },
       }),
-    !editing && isAdminView
+    !editing
       ? prisma.branch.findMany({
         where: { active: true },
         orderBy: { branch_name: "asc" },
         select: { branch_name: true },
+      })
+      : Promise.resolve([]),
+    !editing
+      ? prisma.itineraryMasterEntry.findMany({
+        where: { kind: "LOCATION" },
+        orderBy: { name: "asc" },
+        select: { id: true, name: true, locationId: true },
       })
       : Promise.resolve([]),
     editing && !lead
@@ -169,7 +182,9 @@ export default async function ItineraryPageView({
         <header className="flex flex-wrap items-center justify-between gap-3 print:hidden">
           <div className="flex flex-wrap items-center gap-4">
             {!editing && (
-              <h1 className="text-2xl font-bold">
+              <h1 className="flex items-center gap-2.5 text-2xl font-bold">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src="/images/itineraries-icon.png?v=2" alt="" className="h-7 w-7 object-contain" />
                 {lead ? "Lead itineraries" : "Itineraries"}
               </h1>
             )}
@@ -221,11 +236,12 @@ export default async function ItineraryPageView({
             }
           />
         </>
-      ) : itineraries.length || isAdminView ? (
+      ) : (
         <AdminItinerariesView
           leadId={leadId}
           isAdminView={isAdminView}
           branches={allBranches.map((b) => b.branch_name)}
+          masterLocations={masterLocations}
           itineraries={itineraries.map<AdminItineraryRow>((item) => {
             const branchName =
               item.lead?.branch?.branch_name ??
@@ -253,10 +269,6 @@ export default async function ItineraryPageView({
             };
           })}
         />
-      ) : (
-        <p className="rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-600">
-          No itineraries yet.
-        </p>
       )}
     </div>
   );

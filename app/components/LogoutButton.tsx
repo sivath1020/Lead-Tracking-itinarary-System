@@ -37,9 +37,10 @@ export default function LogoutButton() {
       <ConfirmDialog
         open={showConfirm}
         icon="logout"
-        title="Log Out?"
-        message="Are you sure you want to log out of your account?"
-        confirmLabel="Log Out"
+        title="Confirm Logout"
+        message="Are you sure you want to log out of Aspire CRM?"
+        confirmLabel="Logout"
+        cancelLabel="Cancel"
         onCancel={() => setShowConfirm(false)}
         onConfirm={() => {
           setShowConfirm(false);

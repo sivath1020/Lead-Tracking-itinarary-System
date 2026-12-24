@@ -1,6 +1,8 @@
 "use client";
 
-import { useState, useEffect, use } from "react";
+import { useState, useEffect, use, useMemo } from "react";
+import SearchableMasterSelect from "@/app/components/SearchableMasterSelect";
+import { HOTEL_CATEGORIES, filterMasterOptionsByDestination, type MasterEntry } from "@/app/lib/itineraryMasterData";
 import { useToast } from "@/app/components/ToastProvider";
 import { GROUP_TYPES } from "@/app/lib/groupTypes";
 import { useRouter } from "next/navigation";
@@ -27,6 +29,12 @@ export default function EditLeadPage({ params }: { params: Promise<{ id: string 
   const [departureCity, setDepartureCity] = useState("");
   const [customerLocation, setCustomerLocation] = useState("");
   const [travelDate, setTravelDate] = useState("");
+  const [hotelCategory, setHotelCategory] = useState("");
+  const [hotelPreference, setHotelPreference] = useState("");
+  const [seasonType, setSeasonType] = useState("");
+  const [vehiclePreference, setVehiclePreference] = useState("");
+  const [pickupLocation, setPickupLocation] = useState("");
+  const [dropLocation, setDropLocation] = useState("");
   const [adults, setAdults] = useState("2");
   const [children, setChildren] = useState("0");
   const [childAges, setChildAges] = useState<string[]>([]);
@@ -51,6 +59,7 @@ export default function EditLeadPage({ params }: { params: Promise<{ id: string 
   const [branches, setBranches] = useState<any[]>([]);
   const [teamLeaders, setTeamLeaders] = useState<any[]>([]);
   const [employees, setEmployees] = useState<any[]>([]);
+  const [masterEntries, setMasterEntries] = useState<MasterEntry[]>([]);
   const [allUsers, setAllUsers] = useState<any[]>([]);
   const [currentUser, setCurrentUser] = useState<any>(null);
 
@@ -63,10 +72,12 @@ export default function EditLeadPage({ params }: { params: Promise<{ id: string 
       fetch(`/api/leads/${resolvedParams.id}`).then(res => res.json()),
       fetch("/api/branches").then(res => res.json()),
       fetch("/api/users").then(res => res.json()),
-      fetch("/api/auth/me").then(res => res.json())
+      fetch("/api/auth/me").then(res => res.json()),
+      fetch("/api/itinerary-master-data").then(res => res.json())
     ])
-      .then(([leadData, branchesData, usersData, meData]) => {
+      .then(([leadData, branchesData, usersData, meData, masterData]) => {
         if (leadData.error) throw new Error(leadData.error);
+        setMasterEntries(Array.isArray(masterData?.entries) ? masterData.entries : []);
 
         setCurrentUser(meData);
 
@@ -82,6 +93,12 @@ export default function EditLeadPage({ params }: { params: Promise<{ id: string 
         setDepartureCity(lead.departure_city || "");
         setCustomerLocation(lead.customer_location || "");
         setTravelDate(lead.travel_date || "");
+        setHotelCategory(lead.hotel_category || "");
+        setHotelPreference(lead.hotel_preference || "");
+        setSeasonType(lead.season_type || "");
+        setVehiclePreference(lead.vehicle_preference || "");
+        setPickupLocation(lead.pickup_location || "");
+        setDropLocation(lead.drop_location || "");
         setAdults(lead.adults?.toString() || "1");
         setChildren(lead.children?.toString() || "0");
         setChildAges(lead.child_ages ? lead.child_ages.map((a: number) => a.toString()) : []);
@@ -158,6 +175,27 @@ export default function EditLeadPage({ params }: { params: Promise<{ id: string 
     });
   }, [children]);
 
+  const destinationOptions = useMemo(
+    () =>
+      masterEntries
+        .filter((e) => e.kind === "LOCATION" && !e.locationId)
+        .sort((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" }))
+        .map((e) => ({
+          id: e.id,
+          name: e.name,
+          subtitle: e.description || undefined,
+        })),
+    [masterEntries],
+  );
+  const hotelOptions = useMemo(
+    () => filterMasterOptionsByDestination(masterEntries, destination, "HOTEL", hotelCategory),
+    [masterEntries, destination, hotelCategory],
+  );
+  const vehicleOptions = useMemo(
+    () => filterMasterOptionsByDestination(masterEntries, destination, "TRANSPORT"),
+    [masterEntries, destination],
+  );
+
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (isSubmitting) return;
@@ -198,6 +236,12 @@ export default function EditLeadPage({ params }: { params: Promise<{ id: string 
       departure_city: departureCity,
       customer_location: customerLocation,
       expected_travel_date: travelDate,
+      hotel_category: hotelCategory,
+      hotel_preference: hotelPreference,
+      season_type: seasonType,
+      vehicle_preference: vehiclePreference,
+      pickup_location: pickupLocation,
+      drop_location: dropLocation,
       adults: parseInt(adults, 10) || 1,
       children: parseInt(children, 10) || 0,
       child_ages: childAges.map(age => parseFloat(age) || 0),
@@ -329,7 +373,13 @@ export default function EditLeadPage({ params }: { params: Promise<{ id: string 
             <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-[2fr_1.5fr_1.5fr] gap-4">
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">Destination</label>
-                <input type="text" value={destination} onChange={e => setDestination(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                <SearchableMasterSelect
+                  value={destination}
+                  onChange={setDestination}
+                  options={destinationOptions}
+                  placeholder="Enter or search destination (e.g. Goa, Dubai)..."
+                  emptyMessage="No matching destinations found"
+                />
               </div>
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">Destination Type</label>
@@ -350,7 +400,7 @@ export default function EditLeadPage({ params }: { params: Promise<{ id: string 
                 </select>
               </div>
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">Expected Travel Date</label>
+                <label className="block text-sm font-medium text-slate-700 mb-1">Date of Travel</label>
                 <input type="date" value={travelDate} onChange={e => setTravelDate(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500" />
               </div>
             </div>
@@ -361,6 +411,86 @@ export default function EditLeadPage({ params }: { params: Promise<{ id: string 
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1">Customer Location</label>
               <input type="text" value={customerLocation} onChange={e => setCustomerLocation(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500" />
+            </div>
+            <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">Hotel Category</label>
+                <select
+                  value={hotelCategory}
+                  onChange={(e) => {
+                    setHotelCategory(e.target.value);
+                    setHotelPreference("");
+                  }}
+                  className={`w-full px-3 py-2 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 ${!hotelCategory ? "text-slate-400" : "text-slate-900"}`}
+                >
+                  <option value="" className="text-slate-400">All Categories</option>
+                  {HOTEL_CATEGORIES.map((cat) => (
+                    <option key={cat} value={cat} className="text-slate-900">
+                      {cat}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">Hotels</label>
+                <SearchableMasterSelect
+                  value={hotelPreference}
+                  onChange={(val) => {
+                    setHotelPreference(val);
+                    if (!hotelCategory && val) {
+                      const matched = hotelOptions.find(
+                        (opt) => opt.name.trim().toLowerCase() === val.trim().toLowerCase(),
+                      );
+                      if (matched?.category) setHotelCategory(matched.category);
+                    }
+                  }}
+                  options={hotelOptions}
+                  placeholder="Search or select hotel (A–Z)..."
+                  emptyMessage="No matching hotels found"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">Season</label>
+                <select
+                  value={seasonType}
+                  onChange={(e) => setSeasonType(e.target.value)}
+                  className={`w-full px-3 py-2 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 ${!seasonType ? "text-slate-400" : "text-slate-900"}`}
+                >
+                  <option value="" className="text-slate-400">Select Season</option>
+                  <option value="seasonal" className="text-slate-900">Seasonal</option>
+                  <option value="off-season" className="text-slate-900">Unseasonal</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Vehicles</label>
+              <SearchableMasterSelect
+                value={vehiclePreference}
+                onChange={setVehiclePreference}
+                options={vehicleOptions}
+                placeholder="Search or select vehicle (A–Z)..."
+                emptyMessage="No matching vehicles found"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Pick-up Location</label>
+              <input
+                type="text"
+                value={pickupLocation}
+                onChange={e => setPickupLocation(e.target.value)}
+                placeholder="e.g. Airport / Railway Station / City"
+                className="w-full px-3 py-2 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Drop Location</label>
+              <input
+                type="text"
+                value={dropLocation}
+                onChange={e => setDropLocation(e.target.value)}
+                placeholder="e.g. Airport / Railway Station / City"
+                className="w-full px-3 py-2 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
             </div>
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1">Adults</label>

@@ -51,6 +51,12 @@ export async function POST(request: Request) {
       departure_city,
       customer_location,
       expected_travel_date,
+      hotel_category,
+      hotel_preference,
+      season_type,
+      vehicle_preference,
+      pickup_location,
+      drop_location,
       adults,
       children,
       group_type,
@@ -62,6 +68,7 @@ export async function POST(request: Request) {
       admin_remark,
       child_ages,
       meta_lead_id,
+      allow_duplicate,
     } = body;
 
     let unassignedMetaLead: any = null;
@@ -119,7 +126,13 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Invalid or inactive branch" }, { status: 400 });
     }
     if (final_team_leader_id) {
-      const teamLeader = await prisma.user.findUnique({ where: { id: final_team_leader_id, role: "TEAM_LEADER", branch_id: final_branch_id } });
+      const teamLeader = await prisma.user.findUnique({
+        where: {
+          id: final_team_leader_id,
+          role: { in: ["TEAM_LEADER", "LEADS_ALLOCATOR"] },
+          branch_id: final_branch_id,
+        },
+      });
       if (!teamLeader || !teamLeader.active) {
         return NextResponse.json({ error: "Invalid Team Leader for selected branch" }, { status: 400 });
       }
@@ -134,6 +147,67 @@ export async function POST(request: Request) {
       });
       if (!employee || !employee.active) {
         return NextResponse.json({ error: "Invalid Employee for selected branch" }, { status: 400 });
+      }
+    }
+
+    // Duplicate lead check (same client name case-insensitive + same exact or last-10-digit phone)
+    if (!allow_duplicate) {
+      const normalizedName = String(client_name).trim().toLowerCase();
+      const rawPhone = String(contact_number).trim();
+      const normalizedDigits = rawPhone.replace(/\D/g, "");
+      const last10 = normalizedDigits.slice(-10);
+
+      const candidateLeads = await prisma.lead.findMany({
+        where: last10
+          ? {
+              OR: [
+                { phone: rawPhone },
+                { phone: { endsWith: last10 } },
+              ],
+            }
+          : { phone: rawPhone },
+        orderBy: { created_at: "desc" },
+        select: {
+          id: true,
+          lead_number: true,
+          status: true,
+          customer_name: true,
+          phone: true,
+          destination: true,
+          created_at: true,
+          branch: { select: { branch_name: true } },
+          employee: { select: { name: true } },
+          team_leader: { select: { name: true } },
+        },
+      });
+
+      const matchedDuplicate = candidateLeads.find((candidate) => {
+        if (candidate.customer_name.trim().toLowerCase() !== normalizedName) return false;
+        const candidateDigits = candidate.phone.replace(/\D/g, "");
+        if (candidateDigits === normalizedDigits) return true;
+        if (last10.length >= 10 && candidateDigits.slice(-10) === last10) return true;
+        return false;
+      });
+
+      if (matchedDuplicate) {
+        return NextResponse.json(
+          {
+            error: "Duplicate lead detected",
+            duplicateLead: {
+              id: matchedDuplicate.id,
+              lead_number: matchedDuplicate.lead_number,
+              status: matchedDuplicate.status,
+              customer_name: matchedDuplicate.customer_name,
+              phone: matchedDuplicate.phone,
+              destination: matchedDuplicate.destination,
+              created_at: matchedDuplicate.created_at.toISOString(),
+              branch_name: matchedDuplicate.branch?.branch_name ?? null,
+              employee_name: matchedDuplicate.employee?.name ?? null,
+              team_leader_name: matchedDuplicate.team_leader?.name ?? null,
+            },
+          },
+          { status: 409 }
+        );
       }
     }
     // Generate Lead Number: AH-YY-MM-NNN (in Asia/Kolkata IST timezone)
@@ -201,6 +275,12 @@ export async function POST(request: Request) {
           departure_city: trimmedDepartureCity,
           customer_location: customer_location || null,
           travel_date: expected_travel_date || null,
+          hotel_category: hotel_category?.trim() || null,
+          hotel_preference: hotel_preference?.trim() || null,
+          season_type: season_type?.trim() || null,
+          vehicle_preference: vehicle_preference?.trim() || null,
+          pickup_location: pickup_location?.trim() || null,
+          drop_location: drop_location?.trim() || null,
           adults: adults === null ? null : parseInt(adults, 10),
           children: children === null ? null : parseInt(children, 10),
           child_ages: Array.isArray(child_ages) ? child_ages : [],
@@ -238,9 +318,34 @@ export async function POST(request: Request) {
             new_value: tlUser?.name || "Assigned",
           },
         });
+        await tx.notification.upsert({
+          where: {
+            external_task_id_event_type: {
+              external_task_id: `${createdLead.id}_TL`,
+              event_type: "LEAD_ASSIGNED",
+            },
+          },
+          update: {
+            user_id: final_team_leader_id,
+            employee_id: final_team_leader_id,
+            title: "New Lead Assigned to Team",
+            message: `New lead assigned: ${client_name}\nLead No: ${lead_number}\nDestination: ${trimmedDestination || "N/A"}\nTravel Date: ${expected_travel_date || "N/A"}`,
+            is_read: false,
+          },
+          create: {
+            user_id: final_team_leader_id,
+            employee_id: final_team_leader_id,
+            event_type: "LEAD_ASSIGNED",
+            external_task_id: `${createdLead.id}_TL`,
+            title: "New Lead Assigned to Team",
+            message: `New lead assigned: ${client_name}\nLead No: ${lead_number}\nDestination: ${trimmedDestination || "N/A"}\nTravel Date: ${expected_travel_date || "N/A"}`,
+            lead_id: createdLead.id,
+            is_read: false,
+          },
+        });
       }
 
-      if (employee_id) {
+    if (employee_id) {
         let empName = "Assigned";
         if (employee_id === dbUser.id) {
           empName = dbUser.name;
@@ -305,6 +410,14 @@ export async function POST(request: Request) {
       await markLeadAsAssigned(meta_lead_id, lead.id);
     }
 
+    if (final_team_leader_id) {
+      sendPushNotification(final_team_leader_id, {
+        title: "Aspire CRM - Team Lead Assigned",
+        body: `${lead.lead_number} - ${trimmedDestination || "Unknown Destination"} has been assigned to your team.`,
+        url: `/dashboard/leads/${lead.id}`,
+      }).catch(console.error);
+    }
+
     if (employee_id) {
       sendPushNotification(employee_id, {
         title: "Aspire CRM - New Lead",
@@ -357,6 +470,8 @@ export async function GET(request: Request) {
     const branchId = searchParams.get("branchId");
     const teamLeaderId = searchParams.get("teamLeaderId");
     const employeeId = searchParams.get("employeeId");
+    const leadSource = searchParams.get("leadSource");
+    const groupType = searchParams.get("groupType");
     const searchParam = searchParams.get("search") || searchParams.get("q");
     const pageParam = searchParams.get("page");
     const limitParam = searchParams.get("limit");
@@ -366,10 +481,17 @@ export async function GET(request: Request) {
     const sortBy = sortByParam === "dueDate" || sortByParam === "followupDate" ? sortByParam : null;
     const sortOrder = sortOrderParam === "desc" ? "desc" : "asc";
     const excludeLostParam = searchParams.get("excludeLost") === "true";
+    const includeLostParam = searchParams.get("includeLost") === "true";
     const onlyLostParam = searchParams.get("onlyLost") === "true";
     const isAdminOrSubAdmin = session.role === "ADMIN" || session.role === "SUB_ADMIN";
-    const effectiveExcludeLost = excludeLostParam && isAdminOrSubAdmin && !onlyLostParam;
     const effectiveOnlyLost = onlyLostParam && isAdminOrSubAdmin;
+    const effectiveExcludeLost =
+      excludeLostParam &&
+      isAdminOrSubAdmin &&
+      !onlyLostParam &&
+      !includeLostParam &&
+      status !== "LOST" &&
+      status !== "Lost";
 
     // Customer Name Prefix Search Filter (searches across entire authorized dataset)
     if (searchParam && searchParam.trim()) {
@@ -378,13 +500,11 @@ export async function GET(request: Request) {
       };
     }
 
-    // Status Filter
-    if (status === "NOT_STARTED") {
-      whereClause.status = { in: ["NOT_STARTED", "Not Started", "NEW_LEAD", "New Lead"] };
-    } else if (status === "FOLLOW_UP") {
-      whereClause.status = { in: ["FOLLOW_UP", "Follow-up"] };
-    } else if (status && status !== "ACTIVE" && status !== "CONVERTED") {
-      whereClause.status = status;
+    if (leadSource) {
+      whereClause.lead_source = leadSource;
+    }
+    if (groupType) {
+      whereClause.group_type = groupType;
     }
 
     // Assigned Filter (safely append)
@@ -528,15 +648,22 @@ export async function GET(request: Request) {
       ],
     });
 
-    const tableWhereClause = effectiveOnlyLost
-      ? appendStatusCondition(whereClause, { status: { in: ["LOST", "Lost"] } })
-      : status === "CONVERTED"
-      ? appendStatusCondition(whereClause, { status: { in: ["CONVERTED", "Converted"] } })
-      : status === "ACTIVE" || searchParams.get("activeOnly") === "true"
-      ? appendStatusCondition(whereClause, { status: { notIn: ["LOST", "Lost", "CONVERTED", "Converted"] } })
-      : effectiveExcludeLost
-      ? appendStatusCondition(whereClause, { status: { notIn: ["LOST", "Lost"] } })
-      : whereClause;
+    const tableWhereClause =
+      effectiveOnlyLost || status === "LOST" || status === "Lost"
+        ? appendStatusCondition(whereClause, { status: { in: ["LOST", "Lost"] } })
+        : status === "CONVERTED" || status === "Converted"
+        ? appendStatusCondition(whereClause, { status: { in: ["CONVERTED", "Converted"] } })
+        : status === "FOLLOW_UP" || status === "Follow-up"
+        ? appendStatusCondition(whereClause, { status: { in: ["FOLLOW_UP", "Follow-up"] } })
+        : status === "NOT_STARTED"
+        ? appendStatusCondition(whereClause, { status: { in: ["NOT_STARTED", "Not Started", "NEW_LEAD", "New Lead"] } })
+        : status === "ACTIVE" || searchParams.get("activeOnly") === "true"
+        ? appendStatusCondition(whereClause, { status: { notIn: ["LOST", "Lost", "CONVERTED", "Converted"] } })
+        : status && status !== "all"
+        ? appendStatusCondition(whereClause, { status })
+        : effectiveExcludeLost
+        ? appendStatusCondition(whereClause, { status: { notIn: ["LOST", "Lost"] } })
+        : whereClause;
 
     const isPaginated = pageParam !== null || limitParam !== null || paginatedParam === "true";
 
@@ -552,22 +679,20 @@ export async function GET(request: Request) {
       let leads: any[] = [];
       let convertedCount = 0;
       let lostCount = 0;
+      let followupCount = 0;
 
       if (sortBy) {
-        const [t, ov, c, lo, matchingCandidates] = await prisma.$transaction([
+        const [t, ov, c, lo, fu, matchingCandidates] = await prisma.$transaction([
           prisma.lead.count({ where: tableWhereClause }),
           prisma.lead.count({ where: whereClause }),
           prisma.lead.count({
-            where: {
-              ...whereClause,
-              status: { in: ["CONVERTED", "Converted"] },
-            },
+            where: appendStatusCondition(whereClause, { status: { in: ["CONVERTED", "Converted"] } }),
           }),
           prisma.lead.count({
-            where: {
-              ...whereClause,
-              status: { in: ["LOST", "Lost"] },
-            },
+            where: appendStatusCondition(whereClause, { status: { in: ["LOST", "Lost"] } }),
+          }),
+          prisma.lead.count({
+            where: appendStatusCondition(whereClause, { status: { in: ["FOLLOW_UP", "Follow-up"] } }),
           }),
           prisma.lead.findMany({
             where: tableWhereClause,
@@ -597,6 +722,7 @@ export async function GET(request: Request) {
         overallTotal = ov;
         convertedCount = c;
         lostCount = lo;
+        followupCount = fu;
 
         const sortedCandidates = sortLeadsList(matchingCandidates, sortBy, sortOrder);
         const pageIds = sortedCandidates.slice(skip, skip + limit).map(l => l.id);
@@ -612,7 +738,7 @@ export async function GET(request: Request) {
           leads = [];
         }
       } else {
-        const [t, ov, l, c, lo] = await prisma.$transaction([
+        const [t, ov, l, c, lo, fu] = await prisma.$transaction([
           prisma.lead.count({ where: tableWhereClause }),
           prisma.lead.count({ where: whereClause }),
           prisma.lead.findMany({
@@ -626,16 +752,13 @@ export async function GET(request: Request) {
             take: limit,
           }),
           prisma.lead.count({
-            where: {
-              ...whereClause,
-              status: { in: ["CONVERTED", "Converted"] },
-            },
+            where: appendStatusCondition(whereClause, { status: { in: ["CONVERTED", "Converted"] } }),
           }),
           prisma.lead.count({
-            where: {
-              ...whereClause,
-              status: { in: ["LOST", "Lost"] },
-            },
+            where: appendStatusCondition(whereClause, { status: { in: ["LOST", "Lost"] } }),
+          }),
+          prisma.lead.count({
+            where: appendStatusCondition(whereClause, { status: { in: ["FOLLOW_UP", "Follow-up"] } }),
           }),
         ]);
 
@@ -644,6 +767,7 @@ export async function GET(request: Request) {
         leads = l;
         convertedCount = c;
         lostCount = lo;
+        followupCount = fu;
       }
 
       const activeCount = Math.max(0, overallTotal - convertedCount - lostCount);
@@ -663,6 +787,7 @@ export async function GET(request: Request) {
           convertedCount,
           activeCount,
           lostCount,
+          followupCount,
         }
       });
     }

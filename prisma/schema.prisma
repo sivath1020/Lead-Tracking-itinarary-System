@@ -56,6 +56,12 @@ model Lead {
   departure_city     String?
   customer_location  String?
   travel_date        String?
+  hotel_category     String?
+  hotel_preference   String?
+  season_type        String?
+  vehicle_preference String?
+  pickup_location    String?
+  drop_location      String?
   adults             Int?
   children           Int?
   child_ages         Json?

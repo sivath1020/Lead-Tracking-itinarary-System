@@ -31,6 +31,18 @@ export async function GET(
         team_leader: true,
         employee: true,
         creator: true,
+        activities: {
+          include: {
+            user: {
+              select: {
+                id: true,
+                name: true,
+                role: true,
+              },
+            },
+          },
+          orderBy: { created_at: "asc" },
+        },
         remarks: {
           include: {
             user: true,
@@ -52,8 +64,47 @@ export async function GET(
       return NextResponse.json({ error: "Forbidden: Lead not assigned to your team" }, { status: 403 });
     }
 
+    // Record TL_OPENED activity the first time a TEAM_LEADER or LEADS_ALLOCATOR opens the lead
+    if (
+      (session.role === "TEAM_LEADER" || session.role === "LEADS_ALLOCATOR") &&
+      !lead.activities.some((a) => a.action === "TL_OPENED")
+    ) {
+      try {
+        const openedActivity = await prisma.leadActivity.create({
+          data: {
+            lead_id: id,
+            user_id: session.id as string,
+            action: "TL_OPENED",
+            new_value: (session.name as string) || (session.role as string),
+          },
+          include: {
+            user: {
+              select: {
+                id: true,
+                name: true,
+                role: true,
+              },
+            },
+          },
+        });
+        lead.activities.push(openedActivity);
+      } catch (e) {
+        console.error("Failed to record TL_OPENED activity:", e);
+      }
+    }
+
     const { sanitizeLeadForUser } = await import("@/app/lib/leadPrivacy");
-    const sanitizedLead = sanitizeLeadForUser(lead, session as any);
+    const sanitizedLead = sanitizeLeadForUser(lead, session as any) as any;
+    const canViewTracking =
+      session.role === "ADMIN" ||
+      session.role === "SUB_ADMIN" ||
+      session.role === "MANAGER" ||
+      session.role === "TEAM_LEADER" ||
+      session.role === "LEADS_ALLOCATOR";
+    if (!canViewTracking) {
+      delete sanitizedLead.activities;
+      delete sanitizedLead.creator;
+    }
     
     // Mark any unread remark notifications for this lead and user as read
     try {
@@ -117,6 +168,12 @@ export async function PUT(
       departure_city,
       customer_location,
       expected_travel_date,
+      hotel_category,
+      hotel_preference,
+      season_type,
+      vehicle_preference,
+      pickup_location,
+      drop_location,
       adults,
       children,
       group_type,
@@ -217,6 +274,12 @@ export async function PUT(
           departure_city: trimmedDepartureCity,
           customer_location: customer_location || null,
           travel_date: expected_travel_date || null,
+          hotel_category: hotel_category?.trim() || null,
+          hotel_preference: hotel_preference?.trim() || null,
+          season_type: season_type?.trim() || null,
+          vehicle_preference: vehicle_preference?.trim() || null,
+          pickup_location: pickup_location?.trim() || null,
+          drop_location: drop_location?.trim() || null,
           adults: parseInt(adults, 10),
           children: parseInt(children, 10),
           child_ages: Array.isArray(child_ages) ? child_ages : [],
@@ -268,6 +331,39 @@ export async function PUT(
             new_value: teamLeader?.name || "Unassigned",
           }
         });
+        if (final_team_leader_id) {
+          await tx.notification.upsert({
+            where: {
+              external_task_id_event_type: {
+                external_task_id: `${id}_TL`,
+                event_type: "LEAD_ASSIGNED",
+              },
+            },
+            update: {
+              user_id: final_team_leader_id,
+              employee_id: final_team_leader_id,
+              title: "New Lead Assigned to Team",
+              message: `New lead assigned: ${client_name}\nLead No: ${existingLead.lead_number}\nDestination: ${trimmedDestination || "N/A"}\nTravel Date: ${expected_travel_date || "N/A"}`,
+              is_read: false,
+            },
+            create: {
+              user_id: final_team_leader_id,
+              employee_id: final_team_leader_id,
+              event_type: "LEAD_ASSIGNED",
+              external_task_id: `${id}_TL`,
+              title: "New Lead Assigned to Team",
+              message: `New lead assigned: ${client_name}\nLead No: ${existingLead.lead_number}\nDestination: ${trimmedDestination || "N/A"}\nTravel Date: ${expected_travel_date || "N/A"}`,
+              lead_id: id,
+              is_read: false,
+            },
+          });
+
+          sendPushNotification(final_team_leader_id, {
+            title: "Aspire CRM - Team Lead Assigned",
+            body: `${existingLead.lead_number} - ${trimmedDestination || "Unknown Destination"} has been assigned to your team.`,
+            url: `/dashboard/leads/${id}`,
+          }).catch(console.error);
+        }
       }
       if (existingLead.employee_id !== final_employee_id && final_employee_id !== null) {
         // Find new employee name since we only validated it earlier

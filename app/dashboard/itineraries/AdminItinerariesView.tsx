@@ -1,8 +1,9 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Building2, CheckCircle2, Clock, FileText, Search, UserCheck } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Building2, Check, CheckCircle2, ChevronDown, Clock, FileText, MapPin, Search, UserCheck, X } from "lucide-react";
 
 export type AdminItineraryRow = {
   id: string;
@@ -43,21 +44,91 @@ function formatDateTime(iso: string) {
   });
 }
 
+export type MasterDestinationOption = {
+  id: string;
+  name: string;
+  locationId: string | null;
+};
+
 export default function AdminItinerariesView({
   itineraries,
   branches,
+  masterLocations = [],
   leadId,
   isAdminView = true,
 }: {
   itineraries: AdminItineraryRow[];
   branches: string[];
+  masterLocations?: MasterDestinationOption[];
   leadId?: string;
   isAdminView?: boolean;
 }) {
+  void isAdminView;
+  const router = useRouter();
   const [search, setSearch] = useState("");
+  const [destinationSearch, setDestinationSearch] = useState("");
+  const [destinationOpen, setDestinationOpen] = useState(false);
+  const [selectedDestination, setSelectedDestination] = useState<string>("ALL");
+  const destinationBoxRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleOutside = (e: MouseEvent) => {
+      if (destinationBoxRef.current && !destinationBoxRef.current.contains(e.target as Node)) {
+        setDestinationOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, []);
   const [selectedBranch, setSelectedBranch] = useState<string>("ALL");
   const [selectedStatus, setSelectedStatus] = useState<string>("ALL");
   const [selectedUser, setSelectedUser] = useState<string>("ALL");
+
+  const { destinationStats, resolveDestination } = useMemo(() => {
+    const locById = new Map(masterLocations.map((l) => [l.id, l]));
+    const topParents = masterLocations.filter((l) => !l.locationId);
+    const parentNameByLower = new Map<string, string>();
+    for (const p of topParents) {
+      parentNameByLower.set(p.name.trim().toLowerCase(), p.name.trim());
+    }
+    for (const loc of masterLocations) {
+      if (loc.locationId) {
+        const parent = locById.get(loc.locationId);
+        if (parent) {
+          parentNameByLower.set(loc.name.trim().toLowerCase(), parent.name.trim());
+        }
+      }
+    }
+
+    const resolve = (raw: string) => {
+      const trimmed = (raw || "").trim();
+      if (!trimmed) return "Other";
+      const lower = trimmed.toLowerCase();
+      if (parentNameByLower.has(lower)) return parentNameByLower.get(lower)!;
+      for (const p of topParents) {
+        const pLower = p.name.trim().toLowerCase();
+        if (lower.includes(pLower) || pLower.includes(lower)) return p.name.trim();
+      }
+      return trimmed
+        .split(/\s+/)
+        .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+        .join(" ");
+    };
+
+    const countMap = new Map<string, number>();
+    for (const p of topParents) {
+      countMap.set(p.name.trim(), 0);
+    }
+    for (const item of itineraries) {
+      const key = resolve(item.destination);
+      countMap.set(key, (countMap.get(key) ?? 0) + 1);
+    }
+    const stats = Array.from(countMap.entries())
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+
+    return { destinationStats: stats, resolveDestination: resolve };
+  }, [itineraries, masterLocations]);
 
   const branchStats = useMemo<BranchStat[]>(() => {
     const map = new Map<string, { total: number; completed: number; draft: number; members: Set<string> }>();
@@ -99,6 +170,17 @@ export default function AdminItinerariesView({
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return itineraries.filter((item) => {
+      if (selectedDestination !== "ALL" && resolveDestination(item.destination) !== selectedDestination) {
+        return false;
+      }
+      if (
+        destinationSearch.trim() &&
+        selectedDestination === "ALL" &&
+        !resolveDestination(item.destination).toLowerCase().includes(destinationSearch.trim().toLowerCase()) &&
+        !(item.destination || "").toLowerCase().includes(destinationSearch.trim().toLowerCase())
+      ) {
+        return false;
+      }
       if (selectedBranch !== "ALL" && item.branch_name !== selectedBranch) return false;
       if (selectedStatus === "FINAL" && item.status !== "FINAL") return false;
       if (selectedStatus === "DRAFT" && item.status === "FINAL") return false;
@@ -125,7 +207,7 @@ export default function AdminItinerariesView({
       }
       return true;
     });
-  }, [itineraries, search, selectedBranch, selectedStatus, selectedUser]);
+  }, [itineraries, search, destinationSearch, selectedDestination, selectedBranch, selectedStatus, selectedUser, resolveDestination]);
 
   const totalCount = itineraries.length;
   const completedCount = itineraries.filter((i) => i.status === "FINAL").length;
@@ -188,46 +270,166 @@ export default function AdminItinerariesView({
         </button>
       </div>
 
+      {/* Browse by Destination (Single Searchable Select) */}
+      {destinationStats.length > 0 && (
+        <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#081F3A]">
+              <MapPin size={14} className="text-[#6D28D9]" />
+              Browse by Destination
+            </span>
+            <div ref={destinationBoxRef} className="relative w-full sm:w-72">
+              <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                role="combobox"
+                aria-expanded={destinationOpen}
+                aria-label="Search and select destination"
+                value={
+                  destinationOpen
+                    ? destinationSearch
+                    : selectedDestination === "ALL"
+                    ? ""
+                    : `${selectedDestination} (${destinationStats.find((d) => d.name === selectedDestination)?.count ?? 0})`
+                }
+                onFocus={() => {
+                  setDestinationOpen(true);
+                  setDestinationSearch("");
+                }}
+                onChange={(e) => {
+                  setDestinationSearch(e.target.value);
+                  setDestinationOpen(true);
+                  if (selectedDestination !== "ALL") setSelectedDestination("ALL");
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") setDestinationOpen(false);
+                }}
+                placeholder={`Search or select destination (${totalCount})...`}
+                className="w-full rounded-lg border border-slate-300 bg-slate-50 py-2 pl-8 pr-12 text-xs font-semibold text-slate-800 placeholder:font-medium placeholder:text-slate-400 focus:border-[#6D28D9] focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#6D28D9]"
+              />
+              <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1">
+                {(selectedDestination !== "ALL" || destinationSearch.trim() !== "") && (
+                  <button
+                    type="button"
+                    aria-label="Clear destination"
+                    onClick={() => {
+                      setSelectedDestination("ALL");
+                      setDestinationSearch("");
+                      setDestinationOpen(false);
+                    }}
+                    className="rounded p-0.5 text-slate-400 hover:bg-slate-200 hover:text-slate-700"
+                  >
+                    <X size={13} />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  aria-label="Toggle destination list"
+                  onClick={() => setDestinationOpen((prev) => !prev)}
+                  className="rounded p-0.5 text-slate-400 hover:text-slate-700"
+                >
+                  <ChevronDown size={14} className={`transition-transform ${destinationOpen ? "rotate-180" : ""}`} />
+                </button>
+              </div>
+              {destinationOpen && (
+                <div className="absolute left-0 right-0 top-full z-30 mt-1 max-h-60 overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedDestination("ALL");
+                      setDestinationSearch("");
+                      setDestinationOpen(false);
+                    }}
+                    className={`flex w-full items-center justify-between px-3 py-2 text-left text-xs font-semibold transition ${
+                      selectedDestination === "ALL"
+                        ? "bg-violet-50 text-[#6D28D9]"
+                        : "text-slate-700 hover:bg-slate-50"
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      {selectedDestination === "ALL" && <Check size={12} />}
+                      All Destinations
+                    </span>
+                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">
+                      {totalCount}
+                    </span>
+                  </button>
+                  {destinationStats
+                    .filter(
+                      (dest) =>
+                        !destinationSearch.trim() ||
+                        dest.name.toLowerCase().includes(destinationSearch.trim().toLowerCase())
+                    )
+                    .map((dest) => {
+                      const isActive = selectedDestination === dest.name;
+                      return (
+                        <button
+                          key={dest.name}
+                          type="button"
+                          onClick={() => {
+                            setSelectedDestination(dest.name);
+                            setDestinationSearch("");
+                            setDestinationOpen(false);
+                          }}
+                          className={`flex w-full items-center justify-between px-3 py-2 text-left text-xs font-semibold transition ${
+                            isActive
+                              ? "bg-violet-50 text-[#6D28D9]"
+                              : "text-slate-700 hover:bg-slate-50"
+                          }`}
+                        >
+                          <span className="inline-flex items-center gap-1.5">
+                            {isActive ? <Check size={12} /> : <MapPin size={12} className="text-slate-400" />}
+                            {dest.name}
+                          </span>
+                          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">
+                            {dest.count}
+                          </span>
+                        </button>
+                      );
+                    })}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Filters */}
-      <div className={`grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs sm:grid-cols-2 ${isAdminView ? "lg:grid-cols-4" : ""}`}>
+      <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs sm:grid-cols-2 lg:grid-cols-4">
         <div className="relative">
           <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder={isAdminView ? "Search itinerary, customer, user..." : "Search itinerary, customer, destination..."}
+            placeholder="Search itinerary, customer, destination, user..."
             className="w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#6D28D9] focus:outline-none focus:ring-1 focus:ring-[#6D28D9]"
           />
         </div>
-        {isAdminView && (
-          <>
-            <select
-              value={selectedBranch}
-              onChange={(e) => setSelectedBranch(e.target.value)}
-              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#6D28D9] focus:outline-none focus:ring-1 focus:ring-[#6D28D9]"
-            >
-              <option value="ALL">All Branches</option>
-              {branchStats.map((b) => (
-                <option key={b.branch_name} value={b.branch_name}>
-                  {b.branch_name} ({b.total})
-                </option>
-              ))}
-            </select>
-            <select
-              value={selectedUser}
-              onChange={(e) => setSelectedUser(e.target.value)}
-              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#6D28D9] focus:outline-none focus:ring-1 focus:ring-[#6D28D9]"
-            >
-              <option value="ALL">All Users</option>
-              {userOptions.map((u) => (
-                <option key={u} value={u}>
-                  {u}
-                </option>
-              ))}
-            </select>
-          </>
-        )}
+        <select
+          value={selectedBranch}
+          onChange={(e) => setSelectedBranch(e.target.value)}
+          className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#6D28D9] focus:outline-none focus:ring-1 focus:ring-[#6D28D9]"
+        >
+          <option value="ALL">All Branches</option>
+          {branchStats.map((b) => (
+            <option key={b.branch_name} value={b.branch_name}>
+              {b.branch_name} ({b.total})
+            </option>
+          ))}
+        </select>
+        <select
+          value={selectedUser}
+          onChange={(e) => setSelectedUser(e.target.value)}
+          className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#6D28D9] focus:outline-none focus:ring-1 focus:ring-[#6D28D9]"
+        >
+          <option value="ALL">All Users</option>
+          {userOptions.map((u) => (
+            <option key={u} value={u}>
+              {u}
+            </option>
+          ))}
+        </select>
         <select
           value={selectedStatus}
           onChange={(e) => setSelectedStatus(e.target.value)}
@@ -264,9 +466,17 @@ export default function AdminItinerariesView({
                   const href = `/dashboard/itineraries/customer?${leadId ? `lead=${encodeURIComponent(leadId)}&` : ""}id=${item.id}`;
                   const isFinal = item.status === "FINAL";
                   return (
-                    <tr key={item.id} className="transition hover:bg-slate-50/80">
+                    <tr
+                      key={item.id}
+                      onClick={() => router.push(href)}
+                      className="cursor-pointer transition hover:bg-violet-50/50"
+                    >
                       <td className="px-4 py-3">
-                        <Link href={href} className="font-semibold text-[#081F3A] hover:text-[#6D28D9]">
+                        <Link
+                          href={href}
+                          onClick={(e) => e.stopPropagation()}
+                          className="font-semibold text-[#081F3A] hover:text-[#6D28D9]"
+                        >
                           {item.title}
                         </Link>
                         <p className="text-xs text-slate-600">

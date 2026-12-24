@@ -35,16 +35,9 @@ export async function GET(
     }
 
     const { id } = await params;
-    const leadScope = getLeadScopeForRole(session.role, session.id);
 
-    const itinerary = await prisma.itinerary.findFirst({
-      where: {
-        id,
-        OR: [
-          { lead_id: null, owner_id: session.id },
-          { lead: { is: leadScope } },
-        ],
-      },
+    const itinerary = await prisma.itinerary.findUnique({
+      where: { id },
       include: {
         lead: {
           select: {

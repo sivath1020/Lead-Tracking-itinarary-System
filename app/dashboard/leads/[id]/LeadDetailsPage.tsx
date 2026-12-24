@@ -902,17 +902,124 @@ export default function LeadDetailsPage({ params, section }: {
             </div>
           </div>
           
-          <div className="bg-blue-50 p-6 rounded-lg border border-blue-100">
-            <h3 className="font-semibold text-blue-800 mb-3 flex items-center gap-2">
-              <User size={16}/> Creator
+          {(userRole === "ADMIN" ||
+            userRole === "SUB_ADMIN" ||
+            userRole === "MANAGER" ||
+            userRole === "TEAM_LEADER" ||
+            userRole === "LEADS_ALLOCATOR") && (
+          <div className="bg-blue-50/80 p-6 rounded-lg border border-blue-100 space-y-4">
+            <h3 className="font-semibold text-blue-900 border-b border-blue-200/70 pb-2 flex items-center gap-2">
+              <User size={16}/> Creator &amp; Tracking
             </h3>
-            <p className="text-sm text-blue-900">
-              Created by: {lead.creator?.name || "Unknown"}
-            </p>
-            <p className="text-xs text-blue-700 mt-1">
-              {formatDateTimeDDMMYYYY(lead.created_at)}
-            </p>
+            {(() => {
+              const activities: any[] = Array.isArray(lead.activities) ? lead.activities : [];
+              const tlOpened = activities.find((a) => a.action === "TL_OPENED");
+              const empAssigns = activities.filter(
+                (a) => a.action === "EMPLOYEE_ASSIGNED" || a.action === "EMPLOYEE_REASSIGNED"
+              );
+              const latestEmpAssign = empAssigns.length > 0 ? empAssigns[empAssigns.length - 1] : null;
+              const recentRemarks: any[] = Array.isArray(lead.remarks)
+                ? [...lead.remarks]
+                    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+                    .slice(0, 5)
+                : [];
+
+              return (
+                <div className="space-y-3.5 text-xs text-blue-950">
+                  <div>
+                    <p className="font-bold uppercase tracking-wider text-[10px] text-blue-700">Created by</p>
+                    <p className="font-medium mt-0.5">{lead.creator?.name || "Unknown"}</p>
+                    <p className="text-blue-700/90 mt-0.5">{formatDateTimeDDMMYYYY(lead.created_at)}</p>
+                  </div>
+
+                  <div className="border-t border-blue-200/60 pt-2.5">
+                    <p className="font-bold uppercase tracking-wider text-[10px] text-blue-700">TL Opened</p>
+                    {tlOpened ? (
+                      <>
+                        <p className="font-medium mt-0.5">
+                          {tlOpened.user?.name || tlOpened.new_value || "Team Leader"}
+                        </p>
+                        <p className="text-blue-700/90 mt-0.5">{formatDateTimeDDMMYYYY(tlOpened.created_at)}</p>
+                      </>
+                    ) : (
+                      <p className="text-blue-700/80 italic mt-0.5">Not opened by TL yet</p>
+                    )}
+                  </div>
+
+                  <div className="border-t border-blue-200/60 pt-2.5">
+                    <p className="font-bold uppercase tracking-wider text-[10px] text-blue-700">Assigned to Employee</p>
+                    {lead.employee?.name || latestEmpAssign ? (
+                      <>
+                        <p className="font-medium mt-0.5">
+                          {latestEmpAssign?.new_value || lead.employee?.name || "Assigned"}
+                        </p>
+                        {latestEmpAssign?.user?.name && (
+                          <p className="text-blue-800/90 mt-0.5">By: {latestEmpAssign.user.name}</p>
+                        )}
+                        {latestEmpAssign?.created_at && (
+                          <p className="text-blue-700/90 mt-0.5">
+                            {formatDateTimeDDMMYYYY(latestEmpAssign.created_at)}
+                          </p>
+                        )}
+                      </>
+                    ) : (
+                      <p className="text-blue-700/80 italic mt-0.5">Unassigned</p>
+                    )}
+                  </div>
+
+                  <div className="border-t border-blue-200/60 pt-2.5 space-y-2">
+                    <p className="font-bold uppercase tracking-wider text-[10px] text-blue-700">Follow-up Details</p>
+                    <div>
+                      <span className="text-blue-800/80">Next Scheduled: </span>
+                      <span className="font-semibold">
+                        {lead.next_followup_date
+                          ? `${new Date(lead.next_followup_date).toLocaleDateString("en-GB", {
+                              day: "2-digit",
+                              month: "2-digit",
+                              year: "numeric",
+                            })}${lead.next_followup_time ? ` at ${lead.next_followup_time}` : ""}`
+                          : "Not scheduled"}
+                      </span>
+                    </div>
+                    {recentRemarks.length > 0 && (
+                      <div className="space-y-1.5 pt-1">
+                        <p className="text-[10px] font-semibold uppercase tracking-wider text-blue-700/90">
+                          Recent Follow-ups
+                        </p>
+                        {recentRemarks.map((r) => (
+                          <div
+                            key={r.id}
+                            className="rounded-md border border-blue-200/70 bg-white/80 px-2.5 py-1.5 text-[11px]"
+                          >
+                            <div className="flex items-center justify-between gap-2 font-semibold text-slate-800">
+                              <span>{r.user?.name || "User"}</span>
+                              <span className="text-[10px] font-normal text-slate-500">
+                                {formatDateTimeDDMMYYYY(r.created_at)}
+                              </span>
+                            </div>
+                            <div className="mt-0.5 flex flex-wrap gap-x-2 text-[10px] text-slate-600">
+                              {r.status && <span>Status: {r.status}</span>}
+                              {r.followup_type && (
+                                <span>
+                                  Type:{" "}
+                                  {r.followup_type === "WHATSAPP"
+                                    ? "WhatsApp"
+                                    : r.followup_type === "CALL"
+                                    ? "Call"
+                                    : r.followup_type}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
           </div>
+          )}
         </div>
       </div>
       )}

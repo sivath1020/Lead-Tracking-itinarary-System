@@ -1,12 +1,19 @@
 "use client";
 
 import { useState, type ChangeEvent } from "react";
-import { Pencil, Check, Plus, Upload, X, LayoutGrid, Columns2, Columns4 } from "lucide-react";
+import { Pencil, Check, Plus, Upload, X, LayoutGrid, Columns2, Columns4, ChevronDown } from "lucide-react";
+import { itineraryPaperStyles } from "./ItineraryPrintDocument";
 import {
+  formatDayActivitySentence,
+  getDayCruiseSentence,
   formatQuotationMoney,
   getDayHotelSentence,
   getDayTransportSentence,
   getQuotationPricing,
+  getItineraryBankDetails,
+  COVER_TEXT_COLORS,
+  getCoverTextHex,
+  type CoverTextColor,
   splitDayNotes,
   type ItineraryDay,
   type ItineraryFormState,
@@ -55,7 +62,13 @@ export default function StepSixPagePreview({
 }) {
   const [activeTab, setActiveTab] = useState<PageTab>("all");
   const [editingPage, setEditingPage] = useState<PageTab | null>(null);
+  const [expandedDays, setExpandedDays] = useState<Record<number, boolean>>({});
   const [uploadingDayIdx, setUploadingDayIdx] = useState<number | null>(null);
+
+  const isDayExpanded = (idx: number) => activeTab === `day-${idx}` || Boolean(expandedDays[idx]);
+  const toggleDay = (idx: number) =>
+    setExpandedDays((prev) => ({ ...prev, [idx]: !prev[idx] }));
+  const allDaysExpanded = form.days.length > 0 && form.days.every((_, idx) => Boolean(expandedDays[idx]));
 
   const destination = form.destination || form.title || "Travel itinerary";
   const welcomeText = (form.welcome_message || "").replace(/Neo Aspire Journeys/gi, "Aspire Holidays");
@@ -80,6 +93,7 @@ export default function StepSixPagePreview({
   const uniqueHighlights = Array.from(new Set(highlightItems)).slice(0, 6);
   const coverImage = form.package_info.cover_image?.trim() || "";
   const isDarkText = form.package_info.cover_text_theme === "dark";
+  const coverTextColor = getCoverTextHex(form.package_info.cover_text_theme);
   const pricing = getQuotationPricing(form);
   const formattedTotal = formatQuotationMoney(pricing.total, form.pricing_details.currency);
 
@@ -148,18 +162,30 @@ export default function StepSixPagePreview({
     pageNum: number,
     title: string,
     editable: boolean,
-    fallbackStep?: number
+    fallbackStep?: number,
+    collapseOpts?: { isOpen: boolean; onToggle: () => void; onEnsureOpen?: () => void }
   ) => {
     const isEditing = editingPage === pageId;
     return (
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-gradient-to-r from-violet-50/70 via-white to-sky-50/70 px-4 py-2.5">
+      <div
+        onClick={collapseOpts?.onToggle}
+        className={`flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-gradient-to-r from-violet-50/70 via-white to-sky-50/70 px-4 py-2.5 ${
+          collapseOpts ? "cursor-pointer select-none" : ""
+        }`}
+      >
         <div className="flex items-center gap-2.5">
           <span className="inline-flex items-center rounded-full bg-[#6D28D9] px-2.5 py-0.5 text-[11px] font-bold text-white">
             Page {pageNum}
           </span>
           <h4 className="text-xs sm:text-sm font-bold text-[#081F3A]">{title}</h4>
+          {collapseOpts && (
+            <ChevronDown
+              size={16}
+              className={`text-slate-500 transition-transform ${collapseOpts.isOpen ? "rotate-180" : ""}`}
+            />
+          )}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
           {fallbackStep && (
             <button
               type="button"
@@ -172,7 +198,10 @@ export default function StepSixPagePreview({
           {editable && (
             <button
               type="button"
-              onClick={() => setEditingPage(isEditing ? null : pageId)}
+              onClick={() => {
+                if (!isEditing) collapseOpts?.onEnsureOpen?.();
+                setEditingPage(isEditing ? null : pageId);
+              }}
               className={`inline-flex items-center gap-1 rounded-lg px-3 py-1 text-xs font-semibold transition ${
                 isEditing
                   ? "bg-emerald-600 text-white hover:bg-emerald-700"
@@ -195,30 +224,124 @@ export default function StepSixPagePreview({
   return (
     <div className="space-y-4">
       {/* Page-wise selector bar */}
-      <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 bg-white p-2 shadow-2xs print:hidden">
-        {pageTabs.map((tab) => {
-          const active = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id)}
-              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                active
-                  ? "bg-[#6D28D9] text-white shadow-xs"
-                  : "text-slate-600 hover:bg-violet-50 hover:text-violet-800"
-              }`}
-            >
-              {tab.label}
-            </button>
-          );
-        })}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white p-2 shadow-2xs print:hidden">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {pageTabs.map((tab) => {
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => {
+                  setActiveTab(tab.id);
+                  if (tab.id.startsWith("day-")) {
+                    const dayIdx = Number(tab.id.replace("day-", ""));
+                    if (Number.isFinite(dayIdx)) {
+                      setExpandedDays((prev) => ({ ...prev, [dayIdx]: true }));
+                    }
+                  }
+                }}
+                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                  active
+                    ? "bg-[#6D28D9] text-white shadow-xs"
+                    : "text-slate-600 hover:bg-violet-50 hover:text-violet-800"
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+        {activeTab === "all" && form.days.length > 0 && (
+          <button
+            type="button"
+            onClick={() => {
+              const nextState: Record<number, boolean> = {};
+              form.days.forEach((_, idx) => {
+                nextState[idx] = !allDaysExpanded;
+              });
+              setExpandedDays(nextState);
+            }}
+            className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100"
+          >
+            {allDaysExpanded ? "Collapse All Days" : "Expand All Days"}
+          </button>
+        )}
       </div>
 
       {/* PAGE 1: COVER */}
       {show("cover") && (
         <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
           {renderHeader("cover", 1, "Cover Page", true, 2)}
+          {/* Cover Background Image Picker inside Page 1 */}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-violet-200/80 bg-violet-50/35 px-4 py-3 print:hidden">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-violet-950">Cover Background:</span>
+              {[
+                { label: "Goa Beach (HD)", value: "/images/cover-goa-hd.jpg", theme: "light" as const },
+                { label: "City Skyline (HD)", value: "/images/cover-skyline-hd.jpg", theme: "light" as const },
+                { label: "Hills / Ooty", value: "/ooty.jpg.jpg", theme: "dark" as const },
+                { label: "Dark Navy", value: "", theme: "light" as const },
+              ].map((preset) => {
+                const active = (form.package_info.cover_image ?? "") === preset.value;
+                return (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() =>
+                      onChangeForm((prev) => ({
+                        ...prev,
+                        package_info: {
+                          ...prev.package_info,
+                          cover_image: preset.value,
+                          cover_text_theme: preset.theme,
+                        },
+                      }))
+                    }
+                    className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${
+                      active
+                        ? "border-[#6D28D9] bg-[#6D28D9] text-white shadow-xs"
+                        : "border-slate-300 bg-white text-slate-700 hover:border-violet-300 hover:bg-violet-50"
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label="Cover text color"
+                value={form.package_info.cover_text_theme ?? "light"}
+                onChange={(e) =>
+                  onChangeForm((prev) => ({
+                    ...prev,
+                    package_info: {
+                      ...prev.package_info,
+                      cover_text_theme: e.target.value as CoverTextColor,
+                    },
+                  }))
+                }
+                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-50"
+              >
+                {COVER_TEXT_COLORS.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    Text: {c.label}
+                  </option>
+                ))}
+              </select>
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#6D28D9] px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-violet-800">
+                <Upload size={13} />
+                Upload Background Image
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={onUploadCover}
+                  className="hidden"
+                />
+              </label>
+            </div>
+          </div>
           {editingPage === "cover" && (
             <div className="grid grid-cols-1 gap-3 border-b border-violet-200/70 bg-violet-50/40 p-4 sm:grid-cols-2 lg:grid-cols-3">
               <div>
@@ -261,35 +384,54 @@ export default function StepSixPagePreview({
                 />
               </div>
               <div className="flex flex-wrap items-center gap-2 sm:col-span-2 lg:col-span-3">
-                <button
-                  type="button"
-                  onClick={() =>
+                <select
+                  aria-label="Cover text color"
+                  value={form.package_info.cover_text_theme ?? "light"}
+                  onChange={(e) =>
                     onChangeForm((prev) => ({
                       ...prev,
                       package_info: {
                         ...prev.package_info,
-                        cover_text_theme: prev.package_info.cover_text_theme === "dark" ? "light" : "dark",
+                        cover_text_theme: e.target.value as CoverTextColor,
                       },
                     }))
                   }
                   className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                 >
-                  Text: {isDarkText ? "Dark Navy" : "White"}
-                </button>
+                  {COVER_TEXT_COLORS.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      Text: {c.label}
+                    </option>
+                  ))}
+                </select>
                 <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#6D28D9] px-3 py-1.5 text-xs font-semibold text-white hover:bg-violet-800">
                   <Upload size={13} /> Upload Cover Image
                   <input type="file" accept="image/*" onChange={onUploadCover} className="hidden" />
                 </label>
+                {coverImage && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onChangeForm((prev) => ({
+                        ...prev,
+                        package_info: { ...prev.package_info, cover_image: "" },
+                      }))
+                    }
+                    className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-3 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50"
+                  >
+                    <X size={13} /> Remove Cover Image
+                  </button>
+                )}
               </div>
             </div>
           )}
           <div
-            className="relative flex min-h-[380px] flex-col justify-between overflow-hidden border-l-[10px] border-l-[#d71920] p-6 sm:p-8"
+            className="relative flex min-h-[460px] flex-col justify-between overflow-hidden p-6 sm:p-8"
             style={{
               background: coverImage
                 ? `url("${coverImage}") center / cover no-repeat`
                 : "linear-gradient(155deg, #040d21 0%, #0a2458 48%, #103d85 100%)",
-              color: isDarkText ? "#081F3A" : "#ffffff",
+              color: coverTextColor,
             }}
           >
             <div className="relative z-10 max-w-xl space-y-3">
@@ -320,34 +462,255 @@ export default function StepSixPagePreview({
       {/* PAGE 2: OVERVIEW (WHO WE ARE) */}
       {show("overview") && (
         <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-          {renderHeader("overview", 2, "Overview (Who We Are)", false)}
-          <div className="space-y-4 bg-white p-4 sm:p-6">
-            <div className="space-y-3 rounded-2xl bg-[#1582c4] px-6 py-7 text-center text-white">
-              <h3 className="text-3xl font-black uppercase tracking-wide sm:text-4xl">WHO WE ARE</h3>
-              <p className="mx-auto max-w-2xl text-xs leading-relaxed text-white/95 sm:text-sm">
-                At Aspire Holidays, we prioritize respect and humility towards our clients, ensuring a
-                successful journey. We provide transparent and economical solutions for business and
-                leisure travelers.
-              </p>
-              <div className="grid grid-cols-3 gap-1.5 pt-2 text-[10px] font-bold uppercase tracking-wide sm:grid-cols-6">
-                {[
-                  ["Respect", "#0f2d59"],
-                  ["Excellence", "#1b78b8"],
-                  ["Dedication", "#137a7f"],
-                  ["Integrity", "#65ad45"],
-                  ["Humility", "#f49c14"],
-                  ["Care & Guidance", "#ea6b1f"],
-                ].map(([label, bg]) => (
-                  <div key={label} className="rounded-lg px-2 py-2.5 text-white shadow-xs" style={{ background: bg }}>
-                    {label}
-                  </div>
-                ))}
+          {renderHeader("overview", 2, "Overview (Who We Are)", true, 2)}
+          {editingPage === "overview" && (
+            <div className="space-y-3 border-b border-violet-200/70 bg-violet-50/40 p-4">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div>
+                  <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                    Itinerary Title
+                  </label>
+                  <input
+                    type="text"
+                    value={form.title}
+                    onChange={(e) => onChangeForm((prev) => ({ ...prev, title: e.target.value }))}
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                    Guest Name
+                  </label>
+                  <input
+                    type="text"
+                    value={form.customer_name}
+                    onChange={(e) =>
+                      onChangeForm((prev) => ({ ...prev, customer_name: e.target.value }))
+                    }
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                    Adults
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={form.trip_details.adults}
+                    onChange={(e) =>
+                      onChangeForm((prev) => ({
+                        ...prev,
+                        trip_details: {
+                          ...prev.trip_details,
+                          adults: Math.max(0, Number(e.target.value) || 0),
+                        },
+                      }))
+                    }
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                    Children
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={form.trip_details.children}
+                    onChange={(e) =>
+                      onChangeForm((prev) => ({
+                        ...prev,
+                        trip_details: {
+                          ...prev.trip_details,
+                          children: Math.max(0, Number(e.target.value) || 0),
+                        },
+                      }))
+                    }
+                    className={inputClass}
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                  Welcome Note
+                </label>
+                <textarea
+                  rows={3}
+                  value={form.welcome_message}
+                  onChange={(e) =>
+                    onChangeForm((prev) => ({ ...prev, welcome_message: e.target.value }))
+                  }
+                  placeholder="Write a warm welcome message for the guest..."
+                  className={inputClass}
+                />
               </div>
             </div>
-            <div className="grid grid-cols-3 rounded-2xl bg-[#f58220] px-5 py-4 text-center text-xs font-extrabold text-white sm:text-sm">
-              <span>15+ YEARS EXPERIENCE</span>
-              <span>100+ COUNTRIES</span>
-              <span>25,000+ TRAVELERS</span>
+          )}
+          <div className="space-y-4 bg-white p-4 sm:p-6">
+            <div className="overflow-x-auto border border-slate-200 bg-white">
+              <style>{itineraryPaperStyles}</style>
+              <div className="mx-auto w-fit">
+                <section className="itinerary-brochure-page itinerary-brochure-front itinerary-who-page">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src="/images/who-we-are-bg.jpg" alt="Aspire Holidays — Who We Are" className="itinerary-who-bg" />
+
+                  <div className="itinerary-who-slot itinerary-who-logo-wrap">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src="/images/aspire-cover-torn-logo.png" alt="Aspire Holidays" />
+                  </div>
+
+                  <div className="itinerary-who-slot itinerary-who-stamp itinerary-who-stamp-3">
+                    <span className="itinerary-who-stamp-top">PASSPORT</span>
+                    <span className="itinerary-who-stamp-date">20 JULY 2025</span>
+                    <span className="itinerary-who-stamp-bot">ARRIVAL</span>
+                  </div>
+
+                  <div className="itinerary-who-slot itinerary-who-stamp itinerary-who-stamp-2">
+                    <span className="itinerary-who-stamp-top">PASSPORT POST</span>
+                    <span className="itinerary-who-stamp-date">16 JULY 2025</span>
+                    <span className="itinerary-who-stamp-bot">ARRIVAL</span>
+                  </div>
+
+                  <div className="itinerary-who-slot itinerary-who-stamp itinerary-who-stamp-1">
+                    <span className="itinerary-who-stamp-top">ENTRY</span>
+                    <span className="itinerary-who-stamp-date">26 SEP 2025</span>
+                    <span className="itinerary-who-stamp-bot">ASPIRE HOLIDAYS</span>
+                  </div>
+
+                  <div className="itinerary-who-slot itinerary-who-hero">
+                    <h2 className="itinerary-who-title">WHO WE ARE</h2>
+                    <p className="itinerary-who-subtitle">A JOURNEY OF TRUST &amp; EXCELLENCE</p>
+                  </div>
+
+                  <div className="itinerary-who-slot itinerary-who-copy">
+                    <p>
+                      At Aspire Holidays, we prioritize respect and humility towards our clients, ensuring a
+                      successful journey. We provide transparent and economical solutions for business and
+                      leisure travelers.
+                    </p>
+                    <p>
+                      Our all-inclusive group tours cover global meals, 4-star accommodations, entry fees, and
+                      transport, guaranteeing no hidden costs. Our experienced tour managers travel with the
+                      group, offering a fully guided, seamless experience.
+                    </p>
+                    <p>
+                      With flexible, customizable payment options and tailor-made holiday choices, we provide
+                      an unmatched all-inclusive travel experience at an unbeatable value.
+                    </p>
+                    <div className="itinerary-who-signoff">
+                      <p className="itinerary-who-signoff-lead">Enjoy your travel with us :</p>
+                      <p className="itinerary-who-signoff-team">Aspire Holidays Leadership Team</p>
+                    </div>
+                  </div>
+
+                  <div className="itinerary-who-slot itinerary-who-cv-heading">OUR CORE VALUES</div>
+
+                  <div className="itinerary-who-slot itinerary-who-cv-card-1">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src="/images/aspire-holidays-logo.png" alt="Aspire Holidays" />
+                    <span>
+                      Core
+                      <br />
+                      Values
+                    </span>
+                  </div>
+
+                  <div className="itinerary-who-slot itinerary-who-cv-labels">
+                    <span>Respect</span>
+                    <span>Excellence</span>
+                    <span>Dedication</span>
+                    <span>Integrity</span>
+                    <span>Humility</span>
+                    <span>
+                      Care &amp;
+                      <br />
+                      Guidance
+                    </span>
+                  </div>
+
+                  <h3 className="itinerary-who-slot itinerary-who-features-title">Special Features</h3>
+
+                  <div className="itinerary-who-slot itinerary-who-features-labels">
+                    <span>
+                      Various
+                      <br />
+                      Itineraries
+                    </span>
+                    <span>
+                      Flexible
+                      <br />
+                      Dates
+                    </span>
+                    <span>
+                      Best
+                      <br />
+                      Hotels
+                    </span>
+                    <span>
+                      Luxury
+                      <br />
+                      Transport
+                    </span>
+                    <span>
+                      Curated
+                      <br />
+                      Dining
+                    </span>
+                    <span>
+                      Top
+                      <br />
+                      Attractions
+                    </span>
+                    <span>
+                      Expert Tour
+                      <br />
+                      Managers
+                    </span>
+                  </div>
+
+                  <div className="itinerary-who-slot itinerary-who-stats">
+                    <div className="itinerary-who-stat">
+                      <span className="itinerary-who-stat-num">
+                        15<span>+</span>
+                      </span>
+                      <span className="itinerary-who-stat-label">
+                        YEARS
+                        <br />
+                        EXPERIENCE
+                      </span>
+                    </div>
+                    <div className="itinerary-who-stat">
+                      <span className="itinerary-who-stat-num">
+                        100<span>+</span>
+                      </span>
+                      <span className="itinerary-who-stat-label">
+                        COUNTRIES
+                        <br />
+                        WORLDWIDE
+                      </span>
+                    </div>
+                    <div className="itinerary-who-stat">
+                      <span className="itinerary-who-stat-num">
+                        25,000<span>+</span>
+                      </span>
+                      <span className="itinerary-who-stat-label">
+                        HAPPY
+                        <br />
+                        TRAVELERS
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="itinerary-who-slot itinerary-who-pills">
+                    <span style={{ color: "#1582c4" }}>GROUP TOURS</span>
+                    <span className="itinerary-who-pill-sep" />
+                    <span style={{ color: "#f58220" }}>TAILOR MADE HOLIDAYS</span>
+                    <span className="itinerary-who-pill-sep" />
+                    <span style={{ color: "#1582c4" }}>CORPORATE TRAVEL</span>
+                  </div>
+                </section>
+              </div>
             </div>
             {welcomeText && (
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs leading-relaxed text-slate-700 sm:text-sm">
@@ -366,17 +729,19 @@ export default function StepSixPagePreview({
         const pageId = `day-${idx}`;
         if (!show(pageId)) return null;
         const isEditing = editingPage === pageId;
-        const { paragraphs, points } = splitDayNotes(day.notes);
+        const { paragraphs, points } = splitDayNotes(day.notes, day.sightseeing_format);
         const bgImage = idx % 2 === 0 ? "/images/day-bg/day-bg-1.jpg" : "/images/day-bg/day-bg-2.jpg";
         const transportSentence = getDayTransportSentence(day);
         const hotelSentence = getDayHotelSentence(day);
         const images = (day.images ?? []).slice(0, 4);
         const layout = day.image_layout === "1x4" ? "1x4" : day.image_layout === "1x2" ? "1x2" : "2x2";
+        const cleanTitle = (day.title || "").replace(/^day\s*\d+\s*[:\-–—.]?\s*/i, "").trim();
         const heading =
-          day.location && day.title && !day.title.toLowerCase().includes(day.location.toLowerCase())
-            ? `${day.location} — ${day.title}`
-            : day.title || day.location || "Sightseeing & leisure";
+          day.location && cleanTitle && !cleanTitle.toLowerCase().includes(day.location.toLowerCase())
+            ? `${day.location} — ${cleanTitle}`
+            : cleanTitle || day.location || "Sightseeing & leisure";
 
+        const dayOpen = isDayExpanded(idx);
         return (
           <section
             key={pageId}
@@ -385,12 +750,18 @@ export default function StepSixPagePreview({
             {renderHeader(
               pageId,
               3 + idx,
-              `Day ${idx + 1}${day.title ? `: ${day.title}` : ""}`,
+              `Day ${idx + 1}${cleanTitle ? `: ${cleanTitle}` : ""}`,
               true,
-              3
+              3,
+              {
+                isOpen: dayOpen,
+                onToggle: () => toggleDay(idx),
+                onEnsureOpen: () => setExpandedDays((prev) => ({ ...prev, [idx]: true })),
+              }
             )}
 
             {/* Day Page Content with Alternating Background Image */}
+            {dayOpen && (
             <div
               className="relative min-h-[520px] space-y-4 overflow-hidden bg-cover bg-center p-4 pb-28 sm:p-6 sm:pb-32"
               style={{ backgroundImage: `url("${bgImage}")` }}
@@ -448,7 +819,19 @@ export default function StepSixPagePreview({
                       className={inputClass}
                     />
                   </div>
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    <div>
+                      <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                        Meal Plan
+                      </label>
+                      <input
+                        type="text"
+                        value={day.meal_plan ?? ""}
+                        onChange={(e) => updateDay(idx, { meal_plan: e.target.value })}
+                        placeholder="e.g. MAP / CP"
+                        className={inputClass}
+                      />
+                    </div>
                     <div>
                       <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-600">
                         Meals
@@ -486,6 +869,94 @@ export default function StepSixPagePreview({
                       />
                     </div>
                   </div>
+                  <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-700">
+                        Day {idx + 1} Activities
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateDay(idx, {
+                            activities: [
+                              ...(day.activities ?? []),
+                              {
+                                name: "",
+                                adult_price: 0,
+                                adults_count: Math.max(0, form.trip_details.adults || 0),
+                                child_price: 0,
+                                children_count: Math.max(0, form.trip_details.children || 0),
+                              },
+                            ],
+                          })
+                        }
+                        className="inline-flex items-center gap-1 rounded-md bg-[#6D28D9] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-violet-800"
+                      >
+                        <Plus size={12} /> Add Activity
+                      </button>
+                    </div>
+                    {(day.activities ?? []).map((act, actIdx) => (
+                      <div key={actIdx} className="grid grid-cols-1 gap-2 sm:grid-cols-12 items-center">
+                        <input
+                          type="text"
+                          value={act.name}
+                          onChange={(e) =>
+                            updateDay(idx, {
+                              activities: (day.activities ?? []).map((item, i) =>
+                                i === actIdx ? { ...item, name: e.target.value } : item
+                              ),
+                            })
+                          }
+                          placeholder="Activity name"
+                          className={`${inputClass} sm:col-span-5`}
+                        />
+                        <input
+                          type="number"
+                          min={0}
+                          value={act.adult_price || ""}
+                          onChange={(e) =>
+                            updateDay(idx, {
+                              activities: (day.activities ?? []).map((item, i) =>
+                                i === actIdx
+                                  ? { ...item, adult_price: Math.max(0, Number(e.target.value) || 0) }
+                                  : item
+                              ),
+                            })
+                          }
+                          placeholder="Adult price"
+                          className={`${inputClass} sm:col-span-3`}
+                        />
+                        <input
+                          type="number"
+                          min={0}
+                          value={act.child_price || ""}
+                          onChange={(e) =>
+                            updateDay(idx, {
+                              activities: (day.activities ?? []).map((item, i) =>
+                                i === actIdx
+                                  ? { ...item, child_price: Math.max(0, Number(e.target.value) || 0) }
+                                  : item
+                              ),
+                            })
+                          }
+                          placeholder="Child price"
+                          className={`${inputClass} sm:col-span-3`}
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateDay(idx, {
+                              activities: (day.activities ?? []).filter((_, i) => i !== actIdx),
+                            })
+                          }
+                          aria-label="Remove activity"
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 hover:bg-rose-50 hover:text-rose-600 sm:col-span-1"
+                        >
+                          <X size={14} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               ) : (
                 <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-5 shadow-2xs">
@@ -496,7 +967,10 @@ export default function StepSixPagePreview({
                     {heading}
                   </h5>
                   <div className="space-y-2.5">
-                    {paragraphs.length === 0 && points.length === 0 ? (
+                    {paragraphs.length === 0 &&
+                    points.length === 0 &&
+                    !getDayCruiseSentence(day.cruise) &&
+                    !(day.activities && day.activities.some((a) => a.name.trim())) ? (
                       <p className="text-xs italic text-slate-400">
                         No description added yet. Click &ldquo;Edit Page&rdquo; to add content.
                       </p>
@@ -507,7 +981,7 @@ export default function StepSixPagePreview({
                             {para}
                           </p>
                         ))}
-                        {points.length > 0 && (
+                        {(points.length > 0 || Boolean(getDayCruiseSentence(day.cruise)) || (day.activities && day.activities.some((a) => a.name.trim()))) && (
                           <ul className="space-y-2 text-xs leading-relaxed text-slate-700 sm:text-sm">
                             {points.map((pt, i) => (
                               <li key={`li-${i}`} className="flex items-start gap-2">
@@ -521,6 +995,34 @@ export default function StepSixPagePreview({
                                 <span>{pt}</span>
                               </li>
                             ))}
+                            {getDayCruiseSentence(day.cruise) && (
+                              <li key="cruise-item" className="flex items-start gap-2">
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img
+                                  src="/images/bullet-arrow.png"
+                                  alt=""
+                                  aria-hidden="true"
+                                  className="mt-1 h-3.5 w-3.5 shrink-0 object-contain"
+                                />
+                                <span>{getDayCruiseSentence(day.cruise)}</span>
+                              </li>
+                            )}
+                            {(day.activities ?? [])
+                              .filter((a) => a.name.trim())
+                              .map((a, i) => (
+                                <li key={`act-${i}`} className="flex items-start gap-2">
+                                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                                  <img
+                                    src="/images/bullet-arrow.png"
+                                    alt=""
+                                    aria-hidden="true"
+                                    className="mt-1 h-3.5 w-3.5 shrink-0 object-contain"
+                                  />
+                                  <span>
+                                    {formatDayActivitySentence(a, form.pricing_details.currency)}
+                                  </span>
+                                </li>
+                              ))}
                           </ul>
                         )}
                       </>
@@ -620,13 +1122,13 @@ export default function StepSixPagePreview({
                     {images.map((src, imgIdx) => (
                       <div
                         key={imgIdx}
-                        className="group relative overflow-hidden rounded-xl border border-slate-200 bg-slate-100"
+                        className="group relative flex items-center justify-center overflow-hidden border border-slate-200 bg-white"
                       >
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img
                           src={src}
                           alt={`Day ${idx + 1} photo ${imgIdx + 1}`}
-                          className={`w-full object-cover ${layout === "1x4" ? "h-32" : "h-44"}`}
+                          className={`w-full object-contain ${layout === "1x4" ? "max-h-44" : "max-h-64"} h-auto`}
                         />
                         <button
                           type="button"
@@ -647,6 +1149,7 @@ export default function StepSixPagePreview({
                 )}
               </div>
             </div>
+            )}
           </section>
         );
       })}
@@ -690,23 +1193,40 @@ export default function StepSixPagePreview({
                       </button>
                     </div>
                     {form.package_info.inclusions.map((item, idx) => (
-                      <input
-                        key={idx}
-                        type="text"
-                        value={item}
-                        onChange={(e) =>
-                          onChangeForm((prev) => ({
-                            ...prev,
-                            package_info: {
-                              ...prev.package_info,
-                              inclusions: prev.package_info.inclusions.map((v, i) =>
-                                i === idx ? e.target.value : v
-                              ),
-                            },
-                          }))
-                        }
-                        className={inputClass}
-                      />
+                      <div key={idx} className="flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          value={item}
+                          onChange={(e) =>
+                            onChangeForm((prev) => ({
+                              ...prev,
+                              package_info: {
+                                ...prev.package_info,
+                                inclusions: prev.package_info.inclusions.map((v, i) =>
+                                  i === idx ? e.target.value : v
+                                ),
+                              },
+                            }))
+                          }
+                          className={inputClass}
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onChangeForm((prev) => ({
+                              ...prev,
+                              package_info: {
+                                ...prev.package_info,
+                                inclusions: prev.package_info.inclusions.filter((_, i) => i !== idx),
+                              },
+                            }))
+                          }
+                          aria-label="Remove inclusion"
+                          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 text-slate-500 hover:bg-rose-50 hover:text-rose-600"
+                        >
+                          <X size={14} />
+                        </button>
+                      </div>
                     ))}
                   </div>
                   <div className="space-y-2 rounded-xl border border-rose-200 bg-white p-3.5">
@@ -729,23 +1249,40 @@ export default function StepSixPagePreview({
                       </button>
                     </div>
                     {form.package_info.exclusions.map((item, idx) => (
-                      <input
-                        key={idx}
-                        type="text"
-                        value={item}
-                        onChange={(e) =>
-                          onChangeForm((prev) => ({
-                            ...prev,
-                            package_info: {
-                              ...prev.package_info,
-                              exclusions: prev.package_info.exclusions.map((v, i) =>
-                                i === idx ? e.target.value : v
-                              ),
-                            },
-                          }))
-                        }
-                        className={inputClass}
-                      />
+                      <div key={idx} className="flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          value={item}
+                          onChange={(e) =>
+                            onChangeForm((prev) => ({
+                              ...prev,
+                              package_info: {
+                                ...prev.package_info,
+                                exclusions: prev.package_info.exclusions.map((v, i) =>
+                                  i === idx ? e.target.value : v
+                                ),
+                              },
+                            }))
+                          }
+                          className={inputClass}
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onChangeForm((prev) => ({
+                              ...prev,
+                              package_info: {
+                                ...prev.package_info,
+                                exclusions: prev.package_info.exclusions.filter((_, i) => i !== idx),
+                              },
+                            }))
+                          }
+                          aria-label="Remove exclusion"
+                          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 text-slate-500 hover:bg-rose-50 hover:text-rose-600"
+                        >
+                          <X size={14} />
+                        </button>
+                      </div>
                     ))}
                   </div>
                 </div>
@@ -828,16 +1365,75 @@ export default function StepSixPagePreview({
                     </ul>
                   </div>
                 </div>
-                {form.terms_info.booking_policy && (
-                  <div className="rounded-xl border border-slate-200 bg-white p-4">
-                    <h5 className="mb-1 text-xs font-extrabold uppercase tracking-wide text-[#1582c4]">
-                      Payment Mode &amp; Booking Policy
-                    </h5>
+                <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-2.5">
+                  <h5 className="text-xs font-extrabold uppercase tracking-wide text-[#1582c4]">
+                    Payment Mode &amp; Booking Policy
+                  </h5>
+                  {form.terms_info.booking_policy && (
                     <p className="whitespace-pre-wrap text-xs text-slate-700 sm:text-sm">
                       {form.terms_info.booking_policy}
                     </p>
-                  </div>
-                )}
+                  )}
+                  {(() => {
+                    const bank = getItineraryBankDetails(form);
+                    return (
+                      <div className="overflow-x-auto pt-1">
+                        <table className="w-full border-collapse border border-slate-800 text-xs sm:text-sm">
+                          <tbody>
+                            <tr>
+                              <th scope="row" className="w-2/5 border border-slate-800 px-3 py-1.5 text-left font-bold text-[#1e4e79]">
+                                Beneficiary Name
+                              </th>
+                              <td className="border border-slate-800 px-3 py-1.5 text-slate-800">
+                                {bank.beneficiary_name}
+                              </td>
+                            </tr>
+                            <tr>
+                              <th scope="row" className="border border-slate-800 px-3 py-1.5 text-left font-bold text-[#1e4e79]">
+                                Bank Name
+                              </th>
+                              <td className="border border-slate-800 px-3 py-1.5 text-slate-800">
+                                {bank.bank_name}
+                              </td>
+                            </tr>
+                            <tr>
+                              <th scope="row" className="border border-slate-800 px-3 py-1.5 text-left font-bold text-[#1e4e79]">
+                                Account No
+                              </th>
+                              <td className="border border-slate-800 px-3 py-1.5 font-bold text-[#1e4e79]">
+                                {bank.account_no}
+                              </td>
+                            </tr>
+                            <tr>
+                              <th scope="row" className="border border-slate-800 px-3 py-1.5 text-left font-bold text-[#1e4e79]">
+                                IFSC Code
+                              </th>
+                              <td className="border border-slate-800 px-3 py-1.5 text-slate-800">
+                                {bank.ifsc_code}
+                              </td>
+                            </tr>
+                            <tr>
+                              <th scope="row" className="border border-slate-800 px-3 py-1.5 text-left font-bold text-[#1e4e79]">
+                                Currency
+                              </th>
+                              <td className="border border-slate-800 px-3 py-1.5 text-slate-800">
+                                {bank.currency}
+                              </td>
+                            </tr>
+                            <tr>
+                              <th scope="row" className="border border-slate-800 px-3 py-1.5 text-left font-bold text-[#1e4e79]">
+                                Branch Address
+                              </th>
+                              <td className="border border-slate-800 px-3 py-1.5 text-slate-800">
+                                {bank.branch_address}
+                              </td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
+                    );
+                  })()}
+                </div>
                 {form.terms_info.terms_conditions && (
                   <div className="rounded-xl border border-slate-200 bg-white p-4">
                     <h5 className="mb-1 text-xs font-extrabold uppercase tracking-wide text-[#1582c4]">
@@ -868,25 +1464,97 @@ export default function StepSixPagePreview({
       {show("feedback") && (
         <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
           {renderHeader("feedback", feedbackPageNum, "Customer Feedback & Google Reviews", false)}
-          <div className="space-y-4 bg-gradient-to-br from-[#061b34] via-[#0d3a6b] to-[#082342] p-6 text-white">
-            <div className="space-y-1 text-center">
-              <h5 className="text-xl font-extrabold">Valuable Feedback from Our Customers</h5>
-              <p className="text-sm font-semibold text-amber-300">Google Reviews 4.8 ★★★★★</p>
-            </div>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {[
-                ["Priya & Karthik", "A Great Way to Explore Goa"],
-                ["Ramesh Sundaram", "An Unforgettable Holiday"],
-                ["Lakshmi Narayanan", "Highly Recommend to Family"],
-              ].map(([name, title]) => (
-                <div key={name} className="rounded-xl border border-white/20 bg-white/10 p-3.5 text-xs">
-                  <p className="font-semibold text-sky-200">{name}</p>
-                  <p className="mt-0.5 font-bold text-white">&ldquo;{title}&rdquo;</p>
-                  <p className="mt-1 text-amber-300">★★★★★</p>
-                </div>
-              ))}
+          <div className="flex items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-2 text-xs">
+            <span className="font-medium text-slate-600">
+              {form.package_info.show_feedback_page
+                ? "Feedback page is currently shown in the PDF."
+                : "Feedback page is hidden in the PDF by default."}
+            </span>
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1 font-semibold text-slate-800 hover:bg-slate-100">
+              <input
+                type="checkbox"
+                checked={Boolean(form.package_info.show_feedback_page)}
+                onChange={(e) =>
+                  onChangeForm((prev) => ({
+                    ...prev,
+                    package_info: {
+                      ...prev.package_info,
+                      show_feedback_page: e.target.checked,
+                    },
+                  }))
+                }
+                className="h-3.5 w-3.5 rounded border-slate-300 text-[#6D28D9] focus:ring-[#6D28D9]"
+              />
+              Show in PDF
+            </label>
+          </div>
+          {form.package_info.show_feedback_page && (
+          <div className="overflow-x-auto bg-slate-100 p-4">
+            <style>{itineraryPaperStyles}</style>
+            <div className="mx-auto w-fit shadow-md">
+              <section className="itinerary-brochure-page itinerary-brochure-back itinerary-feedback-page">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src="/images/feedback-page-bg.jpg?v=2"
+                  alt="What Our Travelers Say"
+                  className="itinerary-fb-bg"
+                />
+                {[
+                  {
+                    author: "Priya & Karthik",
+                    title: "A Great Way to Explore Goa",
+                    body: "Every transfer, hotel check-in, and sightseeing stop was smoothly coordinated. Our family had a stress-free holiday from start to finish.",
+                    style: { left: "13%", top: "28%", width: "35%", height: "28%" },
+                    small: false,
+                  },
+                  {
+                    author: "Ramesh Sundaram",
+                    title: "An Unforgettable Holiday",
+                    body: "Transparent pricing with zero hidden charges. The tour manager stayed in touch throughout and made the entire trip effortless.",
+                    style: { left: "52%", top: "28%", width: "35%", height: "28%" },
+                    small: false,
+                  },
+                  {
+                    author: "Lakshmi Narayanan",
+                    title: "Highly Recommended",
+                    body: "Comfortable hotels, clean vehicles, and well-paced sightseeing days. We will book again with Aspire Holidays.",
+                    style: { left: "7.5%", top: "59.5%", width: "26%", height: "23%" },
+                    small: true,
+                  },
+                  {
+                    author: "Arun Prakash",
+                    title: "Well-Organized Team",
+                    body: "Everything was delivered exactly as promised in the itinerary. Timely pickups and wonderful hospitality.",
+                    style: { left: "37%", top: "59.5%", width: "26%", height: "23%" },
+                    small: true,
+                  },
+                  {
+                    author: "Meena & Suresh",
+                    title: "Memorable Family Trip",
+                    body: "Thank you to Aspire Holidays for customizing our trip around our parents' comfort and kids' interests.",
+                    style: { left: "66.5%", top: "59.5%", width: "26%", height: "23%" },
+                    small: true,
+                  },
+                ].map((review) => (
+                  <div
+                    key={review.author}
+                    className={`itinerary-fb-slot${review.small ? " is-sm" : ""}`}
+                    style={review.style}
+                  >
+                    <div className="itinerary-fb-slot-top">
+                      <p className="itinerary-fb-author">{review.author}</p>
+                      <p className="itinerary-fb-quote-title">&ldquo;{review.title}&rdquo;</p>
+                      <div className="itinerary-fb-stars">★★★★★</div>
+                    </div>
+                    <div className="itinerary-fb-slot-bottom">
+                      <p className="itinerary-fb-body">{review.body}</p>
+                    </div>
+                  </div>
+                ))}
+              </section>
             </div>
           </div>
+          )}
         </section>
       )}
 
@@ -899,7 +1567,7 @@ export default function StepSixPagePreview({
             <img
               src="/images/closing-page.jpg"
               alt="Travel Beyond Boundaries with Aspire Holidays"
-              className="w-full max-w-xl rounded-xl object-cover shadow-md"
+              className="h-auto w-full max-w-2xl object-contain shadow-md"
             />
           </div>
         </section>

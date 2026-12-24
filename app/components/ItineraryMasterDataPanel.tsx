@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ChevronRight, Plus } from "lucide-react";
+import { ChevronRight, Plus, Search } from "lucide-react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import VehicleTariffGuide from "./VehicleTariffGuide";
@@ -75,7 +75,7 @@ export default function ItineraryMasterDataPanel({
   const isLocationsTab = rawKind === "LOCATION" || rawKind === "SIGHTSEEING";
   const kind: MasterType = isLocationsTab ? "LOCATION" : rawKind;
   const [formOpen, setFormOpen] = useState(false);
-  const query = "";
+  const [query, setQuery] = useState("");
   const [locationFilter, setLocationFilter] = useState("");
   const [editing, setEditing] = useState<string>();
   const [draft, setDraft] = useState(emptyDraft);
@@ -97,11 +97,29 @@ export default function ItineraryMasterDataPanel({
 
   const locations = entries.filter((entry) => entry.kind === "LOCATION");
   const sightseeingEntries = entries.filter((entry) => entry.kind === "SIGHTSEEING");
+  const locationFilterIds = (() => {
+    if (!locationFilter) return null;
+    const ids = new Set<string>([locationFilter]);
+    let added = true;
+    while (added) {
+      added = false;
+      for (const loc of locations) {
+        if (loc.locationId && ids.has(loc.locationId) && !ids.has(loc.id)) {
+          ids.add(loc.id);
+          added = true;
+        }
+      }
+    }
+    return ids;
+  })();
   const term = query.trim().toLowerCase();
   const filtered = entries.filter((entry) =>
     entry.kind === kind &&
-    (!locationFilter || entry.locationId === locationFilter) &&
-    (!term || [entry.name, entry.location?.name, entry.description].some((value) => value?.toLowerCase().includes(term)))
+    (!locationFilterIds || (entry.locationId !== null && locationFilterIds.has(entry.locationId))) &&
+    (!term ||
+      [entry.name, entry.location?.name, entry.hotelCategory, entry.bedSharing, entry.description].some((value) =>
+        value?.toLowerCase().includes(term)
+      ))
   );
   const hasRates = masterEntryHasRates(effectiveSaveKind);
   const update = (key: keyof typeof draft, value: string) => setDraft((previous) => ({ ...previous, [key]: value }));
@@ -197,20 +215,35 @@ export default function ItineraryMasterDataPanel({
 
   return (
     <section aria-label="Master Data" className="space-y-4 print:hidden">
-      {backHref && (
-        <div className="flex items-center gap-3">
-          <Link
-            href={backHref}
-            aria-label="Back to itineraries"
-            title="Back to itineraries"
-            className="inline-flex size-9 shrink-0 items-center justify-center rounded-full transition hover:opacity-90 focus-visible:outline-2 focus-visible:outline-blue-700"
-          >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/images/actions/back-icon.png" alt="" className="h-9 w-9 object-contain" />
-          </Link>
-          <h1 className="text-xl sm:text-2xl font-bold text-[#081F3A]">Master Data</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        {backHref ? (
+          <div className="flex items-center gap-3">
+            <Link
+              href={backHref}
+              aria-label="Back to itineraries"
+              title="Back to itineraries"
+              className="inline-flex size-9 shrink-0 items-center justify-center rounded-full transition hover:opacity-90 focus-visible:outline-2 focus-visible:outline-blue-700"
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/images/actions/back-icon.png" alt="" className="h-9 w-9 object-contain" />
+            </Link>
+            <h1 className="text-xl sm:text-2xl font-bold text-[#081F3A]">Master Data</h1>
+          </div>
+        ) : (
+          <div />
+        )}
+        <div className="relative w-full sm:w-64">
+          <Search size={15} aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <input
+            type="search"
+            aria-label="Search master data"
+            placeholder={`Search ${isLocationsTab ? "locations & places" : kind === "HOTEL" ? "hotels" : "vehicles"}...`}
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm text-slate-800 shadow-2xs placeholder-slate-400 focus-visible:outline-2 focus-visible:outline-violet-600"
+          />
         </div>
-      )}
+      </div>
 
       <div role="group" aria-label="Master data sections" className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white p-2.5 shadow-sm">
         <div className="flex flex-wrap gap-2">
@@ -356,13 +389,10 @@ export default function ItineraryMasterDataPanel({
                   return (
                     <div
                       key={dest.id}
-                      className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-violet-300 hover:shadow-md"
+                      onClick={() => navigateToLocation(dest.id)}
+                      className="flex cursor-pointer flex-col justify-between rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-violet-300 hover:shadow-md"
                     >
-                      <button
-                        type="button"
-                        onClick={() => navigateToLocation(dest.id)}
-                        className="text-left space-y-1.5"
-                      >
+                      <div className="text-left space-y-1.5">
                         <div className="flex items-center justify-between gap-2">
                           <h4 className="text-base font-bold text-[#081F3A]">{dest.name}</h4>
                           <ChevronRight size={18} className="text-violet-600 shrink-0" />
@@ -373,19 +403,25 @@ export default function ItineraryMasterDataPanel({
                         {dest.description && (
                           <p className="text-xs text-slate-600 line-clamp-2">{dest.description}</p>
                         )}
-                      </button>
+                      </div>
                       {canManage && (
                         <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-2.5 text-xs">
                           <button
                             type="button"
-                            onClick={() => navigateToLocation(dest.id)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              navigateToLocation(dest.id);
+                            }}
                             className="font-semibold text-violet-700 hover:underline"
                           >
                             Open {dest.name}
                           </button>
                           <button
                             type="button"
-                            onClick={() => openEditForm(dest)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openEditForm(dest);
+                            }}
                             className="font-semibold text-slate-600 hover:text-violet-700 hover:underline"
                           >
                             Edit
@@ -472,13 +508,10 @@ export default function ItineraryMasterDataPanel({
                     return (
                       <div
                         key={sub.id}
-                        className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-violet-300 hover:shadow-md"
+                        onClick={() => navigateToLocation(sub.id)}
+                        className="flex cursor-pointer flex-col justify-between rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-violet-300 hover:shadow-md"
                       >
-                        <button
-                          type="button"
-                          onClick={() => navigateToLocation(sub.id)}
-                          className="text-left space-y-1.5"
-                        >
+                        <div className="text-left space-y-1.5">
                           <div className="flex items-center justify-between gap-2">
                             <h5 className="text-base font-bold text-[#081F3A]">{sub.name}</h5>
                             <ChevronRight size={18} className="text-violet-600 shrink-0" />
@@ -489,19 +522,25 @@ export default function ItineraryMasterDataPanel({
                           {sub.description && (
                             <p className="text-xs text-slate-600 line-clamp-2">{sub.description}</p>
                           )}
-                        </button>
+                        </div>
                         {canManage && (
                           <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-2.5 text-xs">
                             <button
                               type="button"
-                              onClick={() => navigateToLocation(sub.id)}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                navigateToLocation(sub.id);
+                              }}
                               className="font-semibold text-violet-700 hover:underline"
                             >
                               Open {sub.name}
                             </button>
                             <button
                               type="button"
-                              onClick={() => openEditForm(sub)}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openEditForm(sub);
+                              }}
                               className="font-semibold text-slate-600 hover:text-violet-700 hover:underline"
                             >
                               Edit

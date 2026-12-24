@@ -6,12 +6,17 @@ import { Bell, X } from "lucide-react";
 
 type Notification = {
   id: string;
+  event_type?: string;
   title: string;
   message: string;
   lead_id: string | null;
   is_read: boolean;
   created_at: string;
 };
+
+const PERSISTENT_EVENT_TYPES = new Set(["TODAY_FOLLOW_UP", "10_MIN_REMINDER"]);
+const isPersistentFollowup = (notif: Notification) =>
+  Boolean(notif.event_type && PERSISTENT_EVENT_TYPES.has(notif.event_type));
 
 export default function InAppNotificationListener() {
   const [activeToasts, setActiveToasts] = useState<Notification[]>([]);
@@ -32,15 +37,27 @@ export default function InAppNotificationListener() {
         const storedSeen = JSON.parse(localStorage.getItem("toast_seen_ids") || "[]");
         const seenSet = new Set(storedSeen);
 
-        let hasNew = false;
-        const newToasts: Notification[] = [];
+        const persistentUnread = notifications.filter(
+          (notif) => !notif.is_read && isPersistentFollowup(notif)
+        );
+
+        let hasNewSound = false;
+        const newTransientToasts: Notification[] = [];
 
         for (const notif of notifications) {
-          if (!notif.is_read && !seenSet.has(notif.id)) {
+          if (notif.is_read) continue;
+          if (isPersistentFollowup(notif)) {
+            if (!seenSet.has(notif.id)) {
+              seenSet.add(notif.id);
+              hasNewSound = true;
+            }
+            continue;
+          }
+          if (!seenSet.has(notif.id)) {
             seenSet.add(notif.id);
             if (initialized.current) {
-              hasNew = true;
-              newToasts.push(notif);
+              hasNewSound = true;
+              newTransientToasts.push(notif);
             }
           }
         }
@@ -51,16 +68,26 @@ export default function InAppNotificationListener() {
         }
         localStorage.setItem("toast_seen_ids", JSON.stringify(seenArray));
 
-        if (hasNew && newToasts.length > 0) {
+        if (hasNewSound) {
           playSound();
-          setActiveToasts((prev) => [...prev, ...newToasts]);
-          
-          newToasts.forEach((toast) => {
-            setTimeout(() => {
-              setActiveToasts((current) => current.filter((t) => t.id !== toast.id));
-            }, 6000);
-          });
         }
+
+        setActiveToasts((prev) => {
+          const prevTransient = prev.filter((t) => !isPersistentFollowup(t));
+          const mergedTransient = [...prevTransient];
+          for (const t of newTransientToasts) {
+            if (!mergedTransient.some((x) => x.id === t.id)) {
+              mergedTransient.push(t);
+            }
+          }
+          return [...persistentUnread, ...mergedTransient];
+        });
+
+        newTransientToasts.forEach((toast) => {
+          setTimeout(() => {
+            setActiveToasts((current) => current.filter((t) => t.id !== toast.id));
+          }, 6000);
+        });
 
         if (!initialized.current) {
           initialized.current = true;
@@ -104,39 +131,72 @@ export default function InAppNotificationListener() {
     }
   };
 
+  const dismissToast = async (toast: Notification) => {
+    setActiveToasts((current) => current.filter((t) => t.id !== toast.id));
+    try {
+      await fetch(`/api/notifications/${toast.id}/read`, { method: "PATCH" });
+    } catch (e) {
+      console.error("Failed to mark notification as read:", e);
+    }
+  };
+
   if (activeToasts.length === 0) return null;
 
   return (
     <div className="fixed top-20 right-4 sm:right-6 z-[100] flex flex-col gap-3">
-      {activeToasts.map((toast) => (
+      {activeToasts.map((toast) => {
+        const persistent = isPersistentFollowup(toast);
+        return (
         <div key={toast.id} className="animate-in slide-in-from-right-8 fade-in duration-300">
-          <div className="bg-white rounded-xl shadow-2xl border border-slate-200/60 p-4 flex gap-4 w-80 cursor-pointer hover:bg-slate-50 transition-colors" onClick={() => {
+          <div className={`bg-white rounded-xl shadow-2xl border p-4 flex gap-4 w-80 cursor-pointer hover:bg-slate-50 transition-colors ${persistent ? "border-amber-300 ring-1 ring-amber-200" : "border-slate-200/60"}`} onClick={() => {
             if (toast.lead_id) {
               router.push(`/dashboard/leads/${toast.lead_id}`);
             }
-            setActiveToasts((current) => current.filter((t) => t.id !== toast.id));
+            if (!persistent) {
+              setActiveToasts((current) => current.filter((t) => t.id !== toast.id));
+            }
           }}>
-            <div className="bg-blue-100 text-blue-600 rounded-full h-10 w-10 flex items-center justify-center shrink-0">
+            <div className={`rounded-full h-10 w-10 flex items-center justify-center shrink-0 ${persistent ? "bg-amber-100 text-amber-700" : "bg-blue-100 text-blue-600"}`}>
               <Bell size={20} />
             </div>
             <div className="flex-1 min-w-0">
               <h4 className="text-slate-900 font-bold text-sm truncate">{toast.title}</h4>
               <p className="text-slate-500 text-sm mt-0.5 line-clamp-3 leading-snug whitespace-pre-line">{toast.message}</p>
-              {toast.lead_id && (
-                <div className="mt-2 text-indigo-600 font-bold text-xs flex items-center gap-1">
-                  View Lead &rarr;
-                </div>
-              )}
+              <div className="mt-2 flex items-center justify-between gap-2">
+                {toast.lead_id ? (
+                  <span className="text-indigo-600 font-bold text-xs flex items-center gap-1">
+                    View Lead &rarr;
+                  </span>
+                ) : <span />}
+                {persistent && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void dismissToast(toast);
+                    }}
+                    className="rounded-md border border-slate-200 bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-200"
+                  >
+                    Cancel
+                  </button>
+                )}
+              </div>
             </div>
-            <button className="text-slate-400 hover:text-slate-600 self-start shrink-0" onClick={(e) => {
-              e.stopPropagation();
-              setActiveToasts((current) => current.filter((t) => t.id !== toast.id));
-            }}>
+            <button
+              type="button"
+              aria-label="Dismiss notification"
+              className="text-slate-400 hover:text-slate-600 self-start shrink-0"
+              onClick={(e) => {
+                e.stopPropagation();
+                void dismissToast(toast);
+              }}
+            >
               <X size={16} />
             </button>
           </div>
         </div>
-      ))}
+        );
+      })}
     </div>
   );
 }

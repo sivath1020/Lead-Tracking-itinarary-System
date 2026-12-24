@@ -1,4 +1,17 @@
-import { formatQuotationMoney, getDayHotelSentence, getDayTransportSentence, getQuotationPricing, splitDayNotes, type ItineraryFormState } from "@/app/lib/itinerary";
+import {
+  formatDayActivitySentence,
+  getDayCruiseSentence,
+  formatQuotationMoney,
+  getDayHotelAllocations,
+  getDayHotelSentence,
+  getDayHotelStay,
+  getDayTransportSentence,
+  getQuotationPricing,
+  getItineraryBankDetails,
+  getCoverTextHex,
+  splitDayNotes,
+  type ItineraryFormState,
+} from "@/app/lib/itinerary";
 
 export const itineraryPaperStyles = `
   @import url('https://fonts.googleapis.com/css2?family=Albert+Sans:wght@400;500;600;700;800&family=Righteous&display=swap');
@@ -30,7 +43,6 @@ export const itineraryPaperStyles = `
   .itinerary-cover-page {
     background: linear-gradient(155deg, #040d21 0%, #0a2458 48%, #103d85 100%);
     color: #ffffff;
-    border-left: 14px solid #d71920;
   }
   .itinerary-cover-bg {
     position: absolute;
@@ -114,7 +126,7 @@ export const itineraryPaperStyles = `
   }
   .itinerary-ticket-card {
     position: relative;
-    width: 340px;
+    width: 390px;
     aspect-ratio: 1086 / 1448;
     font-family: "Albert Sans", "Segoe UI", Arial, Helvetica, sans-serif;
     color: #0f172a;
@@ -141,7 +153,7 @@ export const itineraryPaperStyles = `
     height: 10.5%;
     display: flex;
     align-items: center;
-    font-size: 15px;
+    font-size: 18px;
     font-weight: 900;
     letter-spacing: 0.02em;
     color: #0f172a;
@@ -154,7 +166,7 @@ export const itineraryPaperStyles = `
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 7.8px;
+    font-size: 9px;
     font-weight: 800;
     letter-spacing: 0.04em;
     color: #0f172a;
@@ -170,7 +182,7 @@ export const itineraryPaperStyles = `
     justify-content: center;
   }
   .itinerary-ticket-label {
-    font-size: 7.4px;
+    font-size: 10.5px;
     font-weight: 700;
     letter-spacing: 0.04em;
     text-transform: uppercase;
@@ -178,16 +190,15 @@ export const itineraryPaperStyles = `
     line-height: 1.15;
   }
   .itinerary-ticket-value {
-    font-size: 10px;
+    font-size: 14px;
     font-weight: 800;
     color: #0f172a;
-    line-height: 1.2;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    line-height: 1.18;
+    white-space: normal;
+    word-break: break-word;
   }
   .itinerary-ticket-trip-to .itinerary-ticket-value {
-    font-size: 12px;
+    font-size: 18px;
     margin-top: 2px;
   }
   .itinerary-ticket-cell {
@@ -219,13 +230,13 @@ export const itineraryPaperStyles = `
     justify-content: center;
   }
   .itinerary-ticket-band-title {
-    font-size: 13px;
+    font-size: 18px;
     font-weight: 900;
     color: #0f172a;
     line-height: 1.05;
   }
   .itinerary-ticket-band-sub {
-    font-size: 8.5px;
+    font-size: 11.5px;
     font-style: italic;
     font-weight: 700;
     color: #1e293b;
@@ -239,9 +250,9 @@ export const itineraryPaperStyles = `
     display: flex;
     flex-direction: column;
     justify-content: center;
-    gap: 1.5px;
-    font-size: 8.2px;
-    line-height: 1.25;
+    gap: 2px;
+    font-size: 11.2px;
+    line-height: 1.32;
     color: #0f172a;
   }
   .itinerary-ticket-stub-lines p {
@@ -269,233 +280,269 @@ export const itineraryPaperStyles = `
     filter: drop-shadow(0 6px 18px rgba(0, 0, 0, 0.28));
   }
 
-  /* Page 2: Who We Are */
+  /* Page 2: Who We Are (Postcard / Stamp Template) */
   .itinerary-who-page {
-    background: #ffffff;
+    position: relative;
+    background: #f8f5ef;
     color: #0f172a;
     font-family: "Albert Sans", "Segoe UI", Arial, Helvetica, sans-serif;
     padding: 0;
-    justify-content: space-between;
     overflow: hidden;
   }
-  .itinerary-who-card {
-    position: relative;
-    flex: 1 1 0;
-    min-height: 0;
-    margin: 12px 14px 0;
-    justify-content: space-between;
-    background: #1582c4;
-    color: #ffffff;
-    border-radius: 16px 16px 40px 40px;
-    padding: 36px 38px 30px 66px;
+  .itinerary-who-bg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: fill;
+    z-index: 0;
+    pointer-events: none;
+  }
+  .itinerary-who-slot {
+    position: absolute;
+    z-index: 2;
+  }
+  .itinerary-who-logo-wrap {
+    top: 0;
+    left: 0;
     display: flex;
     flex-direction: column;
+    align-items: flex-start;
+    pointer-events: none;
   }
-  .itinerary-who-vertical {
-    position: absolute;
-    left: 20px;
-    top: 32px;
-    bottom: 32px;
-    writing-mode: vertical-rl;
-    transform: rotate(180deg);
-    font-size: 19px;
-    font-weight: 700;
-    letter-spacing: 0.22em;
-    color: rgba(255, 255, 255, 0.2);
+  .itinerary-who-logo-wrap img {
+    width: 235px;
+    height: auto;
+    object-fit: contain;
+  }
+  .itinerary-who-hero {
+    top: 10.2%;
+    left: 8%;
+    right: 8%;
     text-align: center;
-    user-select: none;
   }
   .itinerary-who-title {
-    margin: 0 0 14px;
+    margin: 0;
     font-family: Impact, "Arial Narrow", "Oswald", sans-serif;
-    font-size: 90px;
+    font-size: 68px;
     font-weight: 900;
-    line-height: 0.94;
-    letter-spacing: 0.02em;
-    text-align: center;
-    color: #ffffff;
+    line-height: 0.95;
+    letter-spacing: 0.03em;
+    color: #082347;
+    text-transform: uppercase;
+  }
+  .itinerary-who-subtitle {
+    margin: 7px 0 0;
+    font-size: 14.5px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    color: #1e293b;
     text-transform: uppercase;
   }
   .itinerary-who-copy {
+    top: 21.2%;
+    bottom: 49.0%;
+    left: 11%;
+    right: 11%;
     display: flex;
     flex-direction: column;
-    gap: 18px;
-    font-size: 16.5px;
-    line-height: 1.62;
-    color: rgba(255, 255, 255, 0.96);
+    justify-content: space-between;
+    gap: 14px;
+    font-size: 15.5px;
+    line-height: 1.66;
+    color: #1e293b;
   }
   .itinerary-who-copy p {
     margin: 0;
-    text-indent: 34px;
-  }
-  .itinerary-who-values {
-    display: grid;
-    grid-template-columns: repeat(7, minmax(0, 1fr));
-    border-radius: 12px;
-    overflow: hidden;
-    margin: 18px 0;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
-  }
-  .itinerary-who-val-logo {
-    background: #ffffff;
-    color: #0f2d59;
-    padding: 16px 8px;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 5px;
-    text-align: center;
-  }
-  .itinerary-who-val-logo img {
-    height: 32px;
-    width: auto;
-    object-fit: contain;
-  }
-  .itinerary-who-val-logo span {
-    font-size: 13.5px;
-    font-weight: 800;
-    line-height: 1.1;
-    color: #0f2d59;
-  }
-  .itinerary-who-val-cell {
-    padding: 18px 6px;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    text-align: center;
-    color: #ffffff;
-  }
-  .itinerary-who-val-cell span {
-    font-size: 11px;
-    font-weight: 600;
-    line-height: 1.2;
+    text-indent: 28px;
   }
   .itinerary-who-signoff {
     margin-top: 4px;
   }
   .itinerary-who-signoff-lead {
-    margin: 0 0 3px;
+    margin: 0 0 2px;
     font-style: italic;
-    font-size: 15px;
-    color: rgba(255, 255, 255, 0.92);
+    font-size: 14.5px;
+    color: #334155;
   }
   .itinerary-who-signoff-team {
     margin: 0;
-    font-size: 18px;
+    font-size: 15.5px;
     font-weight: 800;
-    color: #ffffff;
+    color: #0f172a;
   }
-  .itinerary-who-features {
-    flex-shrink: 0;
-    padding: 16px 16px 14px;
+  .itinerary-who-cv-heading {
+    top: 53.7%;
+    left: 9.5%;
+    font-size: 14.5px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    color: #082347;
+    text-transform: uppercase;
+  }
+  .itinerary-who-cv-card-1 {
+    top: 59.3%;
+    left: 8.6%;
+    width: 10.6%;
+    height: 7.4%;
+    transform: rotate(-3deg);
     display: flex;
     flex-direction: column;
-    align-items: center;
-  }
-  .itinerary-who-features-title {
-    margin: 0 0 16px;
-    font-family: "Brush Script MT", "Segoe Script", Georgia, serif;
-    font-style: italic;
-    font-size: 32px;
-    font-weight: 600;
-    color: #1e293b;
-    line-height: 1.1;
-  }
-  .itinerary-who-features-grid {
-    width: 100%;
-    display: grid;
-    grid-template-columns: repeat(7, minmax(0, 1fr));
-    align-items: start;
-  }
-  .itinerary-who-feat-item {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    text-align: center;
-    padding: 0 6px;
-    border-right: 1px solid #cbd5e1;
-  }
-  .itinerary-who-feat-item:last-child {
-    border-right: none;
-  }
-  .itinerary-who-feat-circle {
-    width: 50px;
-    height: 50px;
-    border-radius: 999px;
-    display: flex;
     align-items: center;
     justify-content: center;
+    gap: 2px;
+    text-align: center;
+  }
+  .itinerary-who-cv-card-1 img {
+    height: 18px;
+    width: auto;
+    object-fit: contain;
+  }
+  .itinerary-who-cv-card-1 span {
+    font-size: 9.5px;
+    font-weight: 800;
+    line-height: 1.05;
+    color: #082347;
+  }
+  .itinerary-who-cv-labels {
+    top: 64.8%;
+    left: 20.5%;
+    right: 6.8%;
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 4px;
+    text-align: center;
     color: #ffffff;
-    margin-bottom: 8px;
+    font-size: 9.5px;
+    font-weight: 700;
+    line-height: 1.08;
   }
-  .itinerary-who-feat-label {
-    font-size: 10.5px;
-    font-weight: 600;
-    line-height: 1.25;
-    color: #334155;
-  }
-  .itinerary-who-footer {
-    flex-shrink: 0;
-    width: 100%;
+  .itinerary-who-features-title {
+    top: 74.6%;
+    left: 0;
+    right: 0;
     margin: 0;
-    background: #f58220;
-    color: #ffffff;
-    border-radius: 32px 32px 0 0;
-    padding: 16px 24px 0;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
+    text-align: center;
+    font-family: "Brush Script MT", "Segoe Script", Georgia, serif;
+    font-style: italic;
+    font-size: 24px;
+    font-weight: 700;
+    color: #082347;
+    line-height: 1.1;
+  }
+  .itinerary-who-features-labels {
+    top: 85.0%;
+    left: 2.5%;
+    right: 2.5%;
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    text-align: center;
+    color: #1e293b;
+    font-size: 9.8px;
+    font-weight: 600;
+    line-height: 1.18;
   }
   .itinerary-who-stats {
-    width: 100%;
+    top: 89.8%;
+    left: 4%;
+    right: 4%;
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     align-items: center;
-    margin-bottom: 12px;
+    color: #ffffff;
   }
   .itinerary-who-stat {
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 8px;
-    border-right: 1px solid rgba(255, 255, 255, 0.5);
-    padding: 2px 10px;
-  }
-  .itinerary-who-stat:last-child {
-    border-right: none;
+    gap: 7px;
+    padding: 0 8px;
   }
   .itinerary-who-stat-num {
     font-family: Impact, "Arial Narrow", "Oswald", sans-serif;
-    font-size: 40px;
+    font-size: 32px;
     font-weight: 900;
     line-height: 0.95;
+    color: #ffffff;
+  }
+  .itinerary-who-stat-num span {
+    color: #f58220;
   }
   .itinerary-who-stat-label {
-    font-size: 11px;
-    font-weight: 800;
-    line-height: 1.15;
+    font-size: 9.5px;
+    font-weight: 700;
+    line-height: 1.2;
     text-transform: uppercase;
-    letter-spacing: 0.02em;
+    letter-spacing: 0.03em;
+    color: #f8fafc;
   }
   .itinerary-who-pills {
-    background: #ffffff;
-    border-radius: 6px 6px 0 0;
-    padding: 6px 18px;
-    display: inline-flex;
+    top: 95.6%;
+    left: 0;
+    right: 0;
+    display: flex;
     align-items: center;
+    justify-content: center;
     gap: 12px;
-    font-size: 10px;
+    font-size: 9.2px;
     font-weight: 800;
     letter-spacing: 0.04em;
     text-transform: uppercase;
   }
   .itinerary-who-pill-sep {
     width: 1px;
-    height: 12px;
-    background: #cbd5e1;
+    height: 10px;
+    background: #94a3b8;
+  }
+  .itinerary-who-stamp {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    pointer-events: none;
+    font-family: "Albert Sans", Arial, sans-serif;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+  .itinerary-who-stamp-1 {
+    left: 0.6%;
+    top: 70.8%;
+    width: 14.2%;
+    height: 6.8%;
+    transform: rotate(-10deg);
+    color: rgba(112, 92, 74, 0.72);
+  }
+  .itinerary-who-stamp-2 {
+    left: 88.2%;
+    top: 50.4%;
+    width: 12.5%;
+    height: 6.4%;
+    transform: rotate(11deg);
+    color: rgba(37, 99, 155, 0.75);
+  }
+  .itinerary-who-stamp-3 {
+    left: 84.2%;
+    top: 12.2%;
+    width: 14.2%;
+    height: 6.5%;
+    transform: rotate(11deg);
+    color: rgba(37, 99, 155, 0.78);
+  }
+  .itinerary-who-stamp-top {
+    font-size: 7.5px;
+    font-weight: 800;
+    line-height: 1.1;
+  }
+  .itinerary-who-stamp-date {
+    font-size: 8px;
+    font-weight: 700;
+    line-height: 1.25;
+  }
+  .itinerary-who-stamp-bot {
+    font-size: 7px;
+    font-weight: 800;
+    line-height: 1.1;
   }
 
   /* Page 3: Highlights & Special Features */
@@ -608,7 +655,7 @@ export const itineraryPaperStyles = `
     height: 1122px;
     min-height: 1122px;
     max-height: 1122px;
-    padding: 12mm 14mm 12mm;
+    padding: 10mm 14mm 10mm;
     background:
       linear-gradient(135deg, transparent 88%, rgba(21, 130, 196, 0.08) 88%),
       linear-gradient(315deg, transparent 88%, rgba(245, 130, 32, 0.07) 88%),
@@ -661,9 +708,9 @@ export const itineraryPaperStyles = `
     background: #faf9f7;
     color: #1e293b;
     font-family: "Albert Sans", Arial, Helvetica, sans-serif;
-    padding: 10mm 15mm 42mm;
+    padding: 10mm 15mm 44mm;
     justify-content: flex-start;
-    gap: 4mm;
+    gap: 3.5mm;
   }
   .itinerary-day-full-bg {
     position: absolute;
@@ -679,9 +726,11 @@ export const itineraryPaperStyles = `
     position: relative;
     z-index: 1;
     flex: 1;
+    min-height: 0;
     display: flex;
     flex-direction: column;
-    gap: 4.5mm;
+    gap: 3.5mm;
+    overflow: hidden;
   }
   .itinerary-day-full-page .itinerary-letterhead {
     background: rgba(255, 255, 255, 0.94);
@@ -693,6 +742,7 @@ export const itineraryPaperStyles = `
   }
   .itinerary-day-full-page .itinerary-day-block {
     flex: 1;
+    min-height: 0;
     display: flex;
     flex-direction: column;
     margin-bottom: 0;
@@ -728,7 +778,7 @@ export const itineraryPaperStyles = `
   }
   .itinerary-day-side-footer {
     position: absolute;
-    bottom: 18mm;
+    bottom: 14mm;
     z-index: 2;
     max-width: 112mm;
     border-top: 2px solid #081F3A;
@@ -753,36 +803,33 @@ export const itineraryPaperStyles = `
     border-left: 3px solid #1582c4;
   }
   .itinerary-day-full-page .itinerary-day-images {
-    flex: 1;
+    flex: 0 0 auto;
     margin-top: auto;
-    padding-top: 4.5mm;
-    align-content: end;
+    padding-top: 3.5mm;
   }
   .itinerary-day-full-page .itinerary-day-images-2x2 {
-    grid-auto-rows: minmax(42mm, 1fr);
+    grid-auto-rows: auto;
   }
   .itinerary-day-full-page .itinerary-day-images-2x2 img {
-    height: 100%;
-    min-height: 42mm;
-    max-height: 60mm;
+    height: 35mm;
     border-radius: 0;
   }
   .itinerary-day-full-page .itinerary-day-images-1x2 {
     flex: 0 0 auto;
     margin-top: auto;
-    padding-top: 5mm;
+    padding-top: 4mm;
   }
   .itinerary-day-full-page .itinerary-day-images-1x2 img {
-    height: 54mm;
+    height: 46mm;
     border-radius: 0;
   }
   .itinerary-day-full-page .itinerary-day-images-1x4 {
     flex: 0 0 auto;
     margin-top: auto;
-    padding-top: 5mm;
+    padding-top: 4mm;
   }
   .itinerary-day-full-page .itinerary-day-images-1x4 img {
-    height: 36mm;
+    height: 32mm;
     border-radius: 0;
   }
   .itinerary-day-bullets {
@@ -813,6 +860,25 @@ export const itineraryPaperStyles = `
   /* Brochure Day Blocks */
   .itinerary-day-block { margin-bottom: 5mm; padding-bottom: 3.5mm; border-bottom: 1px dashed #cbd5e1; break-inside: avoid; }
   .itinerary-day-block:last-child { border-bottom: none; }
+  .itinerary-day-heading-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 4mm;
+    margin: 0 0 3mm;
+  }
+  .itinerary-day-meals-inline {
+    flex-shrink: 0;
+    font-size: 9.8pt;
+    font-weight: 700;
+    color: #081F3A;
+    white-space: nowrap;
+  }
+  .itinerary-day-meals-inline span {
+    color: #f58220;
+    text-transform: uppercase;
+    margin-right: 1.2mm;
+  }
   .itinerary-day-heading { display: flex; align-items: baseline; gap: 2mm; margin: 0 0 1.8mm; font-size: 11.5pt; font-weight: 800; color: #1582c4; }
   .itinerary-day-heading span.itinerary-day-num { color: #f58220; text-transform: uppercase; }
   .itinerary-day-body p { margin: 0 0 1.6mm; white-space: pre-wrap; color: #1e293b; font-size: 9.8pt; line-height: 1.55; }
@@ -826,23 +892,56 @@ export const itineraryPaperStyles = `
   .itinerary-day-images-1x4 img { height: 26mm; }
 
   .itinerary-price-pill {
-    margin: 5mm 0 4mm;
+    margin: 2.5mm 0 3mm;
     background: linear-gradient(135deg, #081F3A 0%, #1582c4 100%);
     color: #ffffff;
-    border-radius: 14px;
-    padding: 4.5mm 6mm;
+    border-radius: 12px;
+    padding: 3.5mm 5mm;
     text-align: center;
     box-shadow: 0 4px 12px rgba(8, 31, 58, 0.18);
     break-inside: avoid;
   }
   .itinerary-price-pill p { margin: 0; }
-  .itinerary-price-pill .itinerary-price-title { font-size: 12pt; font-weight: 800; letter-spacing: 0.01em; }
-  .itinerary-price-pill .itinerary-price-sub { font-size: 10.5pt; opacity: 0.95; margin-top: 1.5mm; font-weight: 600; }
+  .itinerary-price-pill .itinerary-price-title { font-size: 11.5pt; font-weight: 800; letter-spacing: 0.01em; }
+  .itinerary-price-pill .itinerary-price-sub { font-size: 9.8pt; opacity: 0.95; margin-top: 1mm; font-weight: 600; }
 
-  .itinerary-extra { margin-top: 5mm; break-inside: avoid; }
-  .itinerary-extra h2 { font-size: 11.5pt; margin: 0 0 2mm; color: #1582c4; font-weight: 800; text-transform: uppercase; letter-spacing: 0.03em; }
-  .itinerary-extra p { white-space: pre-wrap; margin: 0; color: #1e293b; font-size: 9.5pt; line-height: 1.5; }
-  .itinerary-tri-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 1.2mm; color: #1e293b; font-size: 9.6pt; }
+  .itinerary-inc-exc-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 2.8mm;
+    margin-top: 2.2mm;
+    break-inside: avoid;
+    align-items: stretch;
+  }
+  .itinerary-inc-exc-box {
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    border-radius: 0;
+    padding: 2.2mm 3mm;
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.05);
+  }
+  .itinerary-inc-exc-box.is-inclusion {
+    border-top: 3px solid #16a34a;
+    background: #f0fdf4;
+  }
+  .itinerary-inc-exc-box.is-exclusion {
+    border-top: 3px solid #dc2626;
+    background: #fef2f2;
+  }
+  .itinerary-inc-exc-box h2 {
+    font-size: 9.5pt;
+    margin: 0 0 1.2mm;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .itinerary-inc-exc-box.is-inclusion h2 { color: #15803d; }
+  .itinerary-inc-exc-box.is-exclusion h2 { color: #b91c1c; }
+
+  .itinerary-extra { margin-top: 2mm; }
+  .itinerary-extra h2 { font-size: 9.6pt; margin: 0 0 0.9mm; color: #1582c4; font-weight: 800; text-transform: uppercase; letter-spacing: 0.03em; }
+  .itinerary-extra p { white-space: pre-wrap; margin: 0; color: #1e293b; font-size: 8.3pt; line-height: 1.34; }
+  .itinerary-tri-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 0.6mm; color: #1e293b; font-size: 8.4pt; line-height: 1.32; }
   .itinerary-tri-list li { display: flex; align-items: flex-start; gap: 2mm; }
   .itinerary-tri-list li::before {
     content: "";
@@ -857,34 +956,92 @@ export const itineraryPaperStyles = `
   .itinerary-quotation th { text-align: left; }
   .itinerary-quotation td { text-align: right; }
   .itinerary-quotation tr:last-child { font-weight: 800; color: #081F3A; background: #f1f5f9; }
-  .itinerary-cancel-table { width: 100%; border-collapse: collapse; margin-top: 2mm; font-size: 9.2pt; color: #1e293b; background: #ffffff; }
-  .itinerary-cancel-table th, .itinerary-cancel-table td { border: 1px solid #64748b; padding: 2mm 3mm; text-align: left; }
-  .itinerary-cancel-table th { background: #081F3A; color: #ffffff; font-weight: 700; }
+  .itinerary-cancel-table { width: 68%; margin: 1.6mm auto 0; border-collapse: collapse; font-size: 8.2pt; color: #1e4e79; background: #ffffff; break-inside: avoid; }
+  .itinerary-cancel-table th, .itinerary-cancel-table td { border: 1px solid #0f172a; padding: 1mm 2.5mm; text-align: center; }
+  .itinerary-cancel-table th { background: #ffffff; color: #1e4e79; font-weight: 800; }
+  .itinerary-cancel-signoff { margin-top: 2mm; text-align: center; color: #1e4e79; font-weight: 800; font-size: 8.5pt; line-height: 1.45; }
 
-  .itinerary-footer { margin-top: 6mm; padding-top: 3mm; border-top: 2px solid #081F3A; text-align: center; font-size: 8.8pt; line-height: 1.5; color: #1e293b; break-inside: avoid; }
+  .itinerary-bank-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 1.4mm;
+    font-size: 8.2pt;
+    background: #ffffff;
+    break-inside: avoid;
+  }
+  .itinerary-bank-table th,
+  .itinerary-bank-table td {
+    border: 1px solid #0f172a;
+    padding: 1mm 2.4mm;
+    text-align: left;
+    vertical-align: middle;
+  }
+  .itinerary-bank-table th {
+    width: 38%;
+    color: #1e4e79;
+    font-weight: 700;
+  }
+  .itinerary-bank-table td {
+    color: #1e293b;
+  }
+  .itinerary-bank-table td.is-bold {
+    color: #1e4e79;
+    font-weight: 800;
+  }
+
+  .itinerary-footer { margin-top: 2.5mm; padding-top: 2mm; border-top: 2px solid #081F3A; text-align: center; font-size: 8.2pt; line-height: 1.4; color: #1e293b; break-inside: avoid; }
   .itinerary-footer p { margin: 0; }
 
   /* Feedback / Google Reviews Page */
   .itinerary-feedback-page {
-    background: linear-gradient(160deg, #061b34 0%, #0d3a6b 55%, #082342 100%);
-    color: #ffffff;
+    position: relative;
+    background: #faf7f2;
+    color: #0f172a;
     font-family: "Albert Sans", Arial, Helvetica, sans-serif;
-    padding: 42px 38px 36px;
-    justify-content: flex-start;
-    gap: 18px;
+    padding: 0;
+    overflow: hidden;
   }
-  .itinerary-fb-header { text-align: center; }
-  .itinerary-fb-title { margin: 0 0 10px; font-size: 28px; font-weight: 800; letter-spacing: 0.01em; color: #ffffff; }
-  .itinerary-fb-title em { font-family: "Brush Script MT", "Segoe Script", Georgia, serif; font-style: italic; font-weight: 500; font-size: 32px; color: #fbbf24; }
-  .itinerary-fb-google { display: inline-flex; align-items: center; gap: 10px; font-size: 26px; font-weight: 700; margin-bottom: 10px; }
-  .itinerary-fb-google-sub { font-size: 13px; font-weight: 500; color: #e2e8f0; margin-left: 2px; }
-  .itinerary-fb-intro { margin: 0 auto; max-width: 560px; font-size: 13px; line-height: 1.55; color: #e2e8f0; }
-  .itinerary-fb-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 8px; }
-  .itinerary-fb-card { background: rgba(255, 255, 255, 0.1); border: 1px solid rgba(255, 255, 255, 0.22); border-radius: 16px; padding: 16px 18px; display: flex; flex-direction: column; justify-content: space-between; gap: 8px; }
-  .itinerary-fb-author { font-size: 11px; color: #bfdbfe; font-weight: 600; margin: 0; }
-  .itinerary-fb-quote-title { font-size: 14px; font-weight: 800; color: #ffffff; margin: 2px 0 4px; }
-  .itinerary-fb-body { font-size: 11.5px; line-height: 1.5; color: #f1f5f9; margin: 0; }
-  .itinerary-fb-stars { color: #fbbf24; font-size: 13px; letter-spacing: 2px; }
+  .itinerary-fb-bg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center;
+    display: block;
+    z-index: 0;
+    pointer-events: none;
+  }
+  .itinerary-fb-slot {
+    position: absolute;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 16px 14px 12px;
+    box-sizing: border-box;
+    overflow: hidden;
+  }
+  .itinerary-fb-slot-top {
+    height: 44%;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 3px;
+  }
+  .itinerary-fb-slot-bottom {
+    height: 50%;
+    display: flex;
+    align-items: center;
+  }
+  .itinerary-fb-author { font-size: 11px; color: #081F3A; font-weight: 800; margin: 0; }
+  .itinerary-fb-quote-title { font-size: 12.5px; font-weight: 800; color: #0f172a; margin: 0; line-height: 1.2; }
+  .itinerary-fb-stars { color: #f59e0b; font-size: 12px; letter-spacing: 1.5px; line-height: 1; }
+  .itinerary-fb-body { font-size: 10.5px; line-height: 1.42; color: #ffffff; margin: 0; font-weight: 500; }
+  .itinerary-fb-slot.is-sm .itinerary-fb-author { font-size: 10px; }
+  .itinerary-fb-slot.is-sm .itinerary-fb-quote-title { font-size: 11px; }
+  .itinerary-fb-slot.is-sm .itinerary-fb-stars { font-size: 10.5px; }
+  .itinerary-fb-slot.is-sm .itinerary-fb-body { font-size: 9.2px; line-height: 1.35; }
 
   /* Final Closing Page */
   .itinerary-closing-page {
@@ -1056,6 +1213,7 @@ export default function ItineraryPrintDocument({ form, advisorName }: {
 
   const coverImage = form.package_info.cover_image?.trim() || "";
   const isDarkText = form.package_info.cover_text_theme === "dark";
+  const coverTextColor = getCoverTextHex(form.package_info.cover_text_theme);
   const bookingId = form.customer_details.lead_number.trim() || "—";
   const clientName = form.customer_name.trim() || "—";
   const shortDuration =
@@ -1081,9 +1239,9 @@ export default function ItineraryPrintDocument({ form, advisorName }: {
           alt="Aspire Holidays"
           className="itinerary-cover-logo"
         />
-        <div className="itinerary-cover-top">
-          <h1 className="itinerary-cover-dest">{destination}</h1>
-          <div className="itinerary-cover-duration">
+        <div className="itinerary-cover-top" style={{ color: coverTextColor }}>
+          <h1 className="itinerary-cover-dest" style={{ color: coverTextColor }}>{destination}</h1>
+          <div className="itinerary-cover-duration" style={{ color: coverTextColor }}>
             {nights !== null && days !== null ? (
               <>
                 <span className="itinerary-cover-dur-num">{nights}</span>
@@ -1213,240 +1371,178 @@ export default function ItineraryPrintDocument({ form, advisorName }: {
 
       {/* PAGE 2: WHO WE ARE */}
       <section className="itinerary-brochure-page itinerary-brochure-front itinerary-who-page">
-        <div className="itinerary-who-card">
-          <div className="itinerary-who-vertical">GO ANYWHERE WITH ASPIRE</div>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/images/who-we-are-bg.jpg" alt="" className="itinerary-who-bg" />
+
+        <div className="itinerary-who-slot itinerary-who-logo-wrap">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/images/aspire-cover-torn-logo.png" alt="Aspire Holidays" />
+        </div>
+
+        <div className="itinerary-who-slot itinerary-who-stamp itinerary-who-stamp-3">
+          <span className="itinerary-who-stamp-top">PASSPORT</span>
+          <span className="itinerary-who-stamp-date">20 JULY 2025</span>
+          <span className="itinerary-who-stamp-bot">ARRIVAL</span>
+        </div>
+
+        <div className="itinerary-who-slot itinerary-who-stamp itinerary-who-stamp-2">
+          <span className="itinerary-who-stamp-top">PASSPORT POST</span>
+          <span className="itinerary-who-stamp-date">16 JULY 2025</span>
+          <span className="itinerary-who-stamp-bot">ARRIVAL</span>
+        </div>
+
+        <div className="itinerary-who-slot itinerary-who-stamp itinerary-who-stamp-1">
+          <span className="itinerary-who-stamp-top">ENTRY</span>
+          <span className="itinerary-who-stamp-date">26 SEP 2025</span>
+          <span className="itinerary-who-stamp-bot">ASPIRE HOLIDAYS</span>
+        </div>
+
+        <div className="itinerary-who-slot itinerary-who-hero">
           <h2 className="itinerary-who-title">WHO WE ARE</h2>
-          <div className="itinerary-who-copy">
-            <p>
-              At Aspire Holidays, we prioritize respect and humility towards our clients, ensuring a
-              successful journey. We provide transparent and economical solutions for business and
-              leisure travelers.
-            </p>
-            <p>
-              Our all-inclusive group tours cover global meals, 4-star accommodations, entry fees,
-              and transport, guaranteeing no hidden costs. Our experienced tour managers travel with
-              the group, offering a fully guided, seamless experience.
-            </p>
-            <p>
-              With flexible, customizable payment options and tailor-made holiday choices, we provide
-              an unmatched all-inclusive travel experience at an unbeatable value.
-            </p>
-          </div>
+          <p className="itinerary-who-subtitle">A JOURNEY OF TRUST &amp; EXCELLENCE</p>
+        </div>
 
-          <div className="itinerary-who-values">
-            <div className="itinerary-who-val-logo">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/images/aspire-holidays-logo.png" alt="Aspire Holidays" />
-              <span>
-                Core
-                <br />
-                Values
-              </span>
-            </div>
-            <div className="itinerary-who-val-cell" style={{ background: "#0f2d59" }}>
-              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                <circle cx="7" cy="6" r="2" />
-                <circle cx="17" cy="6" r="2" />
-                <path d="M4 20v-6l3-3 3 2" />
-                <path d="M20 20v-6l-3-3-3 2" />
-              </svg>
-              <span>Respect</span>
-            </div>
-            <div className="itinerary-who-val-cell" style={{ background: "#1b78b8" }}>
-              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M12 3v6M8 6l4-3 4 3" />
-                <circle cx="8" cy="15" r="3" />
-                <circle cx="16" cy="15" r="3" />
-                <path d="M12 10v9" />
-              </svg>
-              <span>Excellence</span>
-            </div>
-            <div className="itinerary-who-val-cell" style={{ background: "#137a7f" }}>
-              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M12 13s-4-2.5-4-5.2A2.3 2.3 0 0 1 12 6a2.3 2.3 0 0 1 4 1.8C16 10.5 12 13 12 13Z" fill="currentColor" />
-                <path d="M4 16h5l3 2h5a2 2 0 0 1 0 4H7l-3-2v-4Z" />
-              </svg>
-              <span>Dedication</span>
-            </div>
-            <div className="itinerary-who-val-cell" style={{ background: "#65ad45" }}>
-              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M3 12l4-4 5 3 5-3 4 4" />
-                <path d="M7 15l3 3 2-2 2 2 3-3" />
-              </svg>
-              <span>Integrity</span>
-            </div>
-            <div className="itinerary-who-val-cell" style={{ background: "#f49c14" }}>
-              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                <circle cx="12" cy="6" r="2.2" />
-                <path d="M8 20v-7a4 4 0 0 1 8 0v7" />
-                <path d="M10 14l2 2 2-2" />
-              </svg>
-              <span>Humility</span>
-            </div>
-            <div className="itinerary-who-val-cell" style={{ background: "#ea6b1f" }}>
-              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                <rect x="3" y="5" width="11" height="8" rx="1" />
-                <circle cx="18" cy="7" r="2" />
-                <path d="M15 20v-5l3-2 2 2v5" />
-                <path d="M12 11l3-1" />
-              </svg>
-              <span>
-                Care &amp;
-                <br />
-                Guidance
-              </span>
-            </div>
-          </div>
-
+        <div className="itinerary-who-slot itinerary-who-copy">
+          <p>
+            At Aspire Holidays, we prioritize respect and humility towards our clients, ensuring a
+            successful journey. We provide transparent and economical solutions for business and
+            leisure travelers.
+          </p>
+          <p>
+            Our all-inclusive group tours cover global meals, 4-star accommodations, entry fees, and
+            transport, guaranteeing no hidden costs. Our experienced tour managers travel with the
+            group, offering a fully guided, seamless experience.
+          </p>
+          <p>
+            With flexible, customizable payment options and tailor-made holiday choices, we provide
+            an unmatched all-inclusive travel experience at an unbeatable value.
+          </p>
           <div className="itinerary-who-signoff">
             <p className="itinerary-who-signoff-lead">Enjoy your travel with us :</p>
             <p className="itinerary-who-signoff-team">Aspire Holidays Leadership Team</p>
           </div>
         </div>
 
-        <div className="itinerary-who-features">
-          <h3 className="itinerary-who-features-title">Special Features</h3>
-          <div className="itinerary-who-features-grid">
-            <div className="itinerary-who-feat-item">
-              <div className="itinerary-who-feat-circle" style={{ background: "#1582c4" }}>
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
-                  <path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5Z" />
-                </svg>
-              </div>
-              <span className="itinerary-who-feat-label">
-                Various
-                <br />
-                Itineraries
-              </span>
-            </div>
-            <div className="itinerary-who-feat-item">
-              <div className="itinerary-who-feat-circle" style={{ background: "#f58220" }}>
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-                  <rect x="4" y="5" width="16" height="15" rx="2" />
-                  <path d="M8 3v4M16 3v4M4 10h16M8 14h2M12 14h2M16 14h0M8 17h2M12 17h2" />
-                </svg>
-              </div>
-              <span className="itinerary-who-feat-label">
-                Flexible
-                <br />
-                Dates
-              </span>
-            </div>
-            <div className="itinerary-who-feat-item">
-              <div className="itinerary-who-feat-circle" style={{ background: "#7ac143" }}>
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M5 21V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16" />
-                  <path d="M9 7h1M14 7h1M9 11h1M14 11h1M9 15h1M14 15h1M3 21h18" />
-                </svg>
-              </div>
-              <span className="itinerary-who-feat-label">
-                Best
-                <br />
-                Hotels
-              </span>
-            </div>
-            <div className="itinerary-who-feat-item">
-              <div className="itinerary-who-feat-circle" style={{ background: "#1582c4" }}>
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-                  <rect x="4" y="5" width="16" height="12" rx="3" />
-                  <path d="M4 11h16M8 17v2M16 17v2M7.5 14h.01M16.5 14h.01" />
-                </svg>
-              </div>
-              <span className="itinerary-who-feat-label">
-                Luxury
-                <br />
-                Transport
-              </span>
-            </div>
-            <div className="itinerary-who-feat-item">
-              <div className="itinerary-who-feat-circle" style={{ background: "#f58220" }}>
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-                  <circle cx="12" cy="12" r="8" />
-                  <path d="M9 8v8M9 8a2 2 0 0 0 2 2M15 8v8M14 8v3h2V8" />
-                </svg>
-              </div>
-              <span className="itinerary-who-feat-label">
-                Curated
-                <br />
-                Dining
-              </span>
-            </div>
-            <div className="itinerary-who-feat-item">
-              <div className="itinerary-who-feat-circle" style={{ background: "#7ac143" }}>
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm0 0v5" />
-                  <path d="M16 13a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm0 0v5" />
-                  <path d="M4 19c2-2 6-2 8 0s6 2 8 0" />
-                </svg>
-              </div>
-              <span className="itinerary-who-feat-label">
-                Top
-                <br />
-                Attractions
-              </span>
-            </div>
-            <div className="itinerary-who-feat-item">
-              <div className="itinerary-who-feat-circle" style={{ background: "#1582c4" }}>
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-                  <circle cx="9" cy="6" r="2.2" />
-                  <path d="M5 20v-6a4 4 0 0 1 8 0v6" />
-                  <path d="M15 5v15M15 6l5 2-5 2" />
-                </svg>
-              </div>
-              <span className="itinerary-who-feat-label">
-                Expert Tour
-                <br />
-                Managers
-              </span>
-            </div>
+        <div className="itinerary-who-slot itinerary-who-cv-heading">OUR CORE VALUES</div>
+
+        <div className="itinerary-who-slot itinerary-who-cv-card-1">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/images/aspire-holidays-logo.png" alt="Aspire Holidays" />
+          <span>
+            Core
+            <br />
+            Values
+          </span>
+        </div>
+
+        <div className="itinerary-who-slot itinerary-who-cv-labels">
+          <span>Respect</span>
+          <span>Excellence</span>
+          <span>Dedication</span>
+          <span>Integrity</span>
+          <span>Humility</span>
+          <span>
+            Care &amp;
+            <br />
+            Guidance
+          </span>
+        </div>
+
+        <h3 className="itinerary-who-slot itinerary-who-features-title">Special Features</h3>
+
+        <div className="itinerary-who-slot itinerary-who-features-labels">
+          <span>
+            Various
+            <br />
+            Itineraries
+          </span>
+          <span>
+            Flexible
+            <br />
+            Dates
+          </span>
+          <span>
+            Best
+            <br />
+            Hotels
+          </span>
+          <span>
+            Luxury
+            <br />
+            Transport
+          </span>
+          <span>
+            Curated
+            <br />
+            Dining
+          </span>
+          <span>
+            Top
+            <br />
+            Attractions
+          </span>
+          <span>
+            Expert Tour
+            <br />
+            Managers
+          </span>
+        </div>
+
+        <div className="itinerary-who-slot itinerary-who-stats">
+          <div className="itinerary-who-stat">
+            <span className="itinerary-who-stat-num">
+              15<span>+</span>
+            </span>
+            <span className="itinerary-who-stat-label">
+              YEARS
+              <br />
+              EXPERIENCE
+            </span>
+          </div>
+          <div className="itinerary-who-stat">
+            <span className="itinerary-who-stat-num">
+              100<span>+</span>
+            </span>
+            <span className="itinerary-who-stat-label">
+              COUNTRIES
+              <br />
+              WORLDWIDE
+            </span>
+          </div>
+          <div className="itinerary-who-stat">
+            <span className="itinerary-who-stat-num">
+              25,000<span>+</span>
+            </span>
+            <span className="itinerary-who-stat-label">
+              HAPPY
+              <br />
+              TRAVELERS
+            </span>
           </div>
         </div>
 
-        <div className="itinerary-who-footer">
-          <div className="itinerary-who-stats">
-            <div className="itinerary-who-stat">
-              <span className="itinerary-who-stat-num">15+</span>
-              <span className="itinerary-who-stat-label">
-                YEARS
-                <br />
-                EXPERIENCE
-              </span>
-            </div>
-            <div className="itinerary-who-stat">
-              <span className="itinerary-who-stat-num">100+</span>
-              <span className="itinerary-who-stat-label">
-                COUNTRIES
-                <br />
-                WORLDWIDE
-              </span>
-            </div>
-            <div className="itinerary-who-stat">
-              <span className="itinerary-who-stat-num">25,000+</span>
-              <span className="itinerary-who-stat-label">
-                HAPPY
-                <br />
-                TRAVELERS
-              </span>
-            </div>
-          </div>
-          <div className="itinerary-who-pills">
-            <span style={{ color: "#1582c4" }}>GROUP TOURS</span>
-            <span className="itinerary-who-pill-sep" />
-            <span style={{ color: "#f58220" }}>TAILOR MADE HOLIDAYS</span>
-            <span className="itinerary-who-pill-sep" />
-            <span style={{ color: "#1582c4" }}>CORPORATE TRAVEL</span>
-          </div>
+        <div className="itinerary-who-slot itinerary-who-pills">
+          <span style={{ color: "#1582c4" }}>GROUP TOURS</span>
+          <span className="itinerary-who-pill-sep" />
+          <span style={{ color: "#f58220" }}>TAILOR MADE HOLIDAYS</span>
+          <span className="itinerary-who-pill-sep" />
+          <span style={{ color: "#1582c4" }}>CORPORATE TRAVEL</span>
         </div>
       </section>
 
       {/* ONE DAY = ONE FULL-BLEED PAGE (Alternating Day Backgrounds: 1, 3, 5 -> Image 1; 2, 4, 6 -> Image 2) */}
       {form.days.map((day, index) => {
         const bgImage = index % 2 === 0 ? "/images/day-bg/day-bg-1.jpg" : "/images/day-bg/day-bg-2.jpg";
-        const { paragraphs, points } = splitDayNotes(day.notes);
+        const { paragraphs, points } = splitDayNotes(day.notes, day.sightseeing_format);
         const location = day.location?.trim();
-        const title = day.title.trim();
+        const title = day.title.trim().replace(/^day\s*\d+\s*[:\-–—.]?\s*/i, "").trim();
         const transportSentence = getDayTransportSentence(day);
         const hotelSentence = getDayHotelSentence(day);
+        const stay = getDayHotelStay(day);
+        const totalRooms =
+          stay.enabled || Boolean(day.hotel?.trim())
+            ? getDayHotelAllocations(stay).reduce((sum, item) => sum + Math.max(1, item.rooms), 0)
+            : 0;
         const titleHasLocation = location?.split(" → ").every((place) => title.toLowerCase().includes(place.toLowerCase()));
         const heading = location && title && !titleHasLocation ? `${location} — ${title}` : title || location;
         return (
@@ -1480,28 +1576,60 @@ export default function ItineraryPrintDocument({ form, advisorName }: {
                   !(day.images && day.images.length > 0) ? "itinerary-day-block-no-images" : ""
                 }`}
               >
-                <h3 className="itinerary-day-heading" style={{ fontSize: "14pt", marginBottom: "3mm" }}>
-                  <span className="itinerary-day-num">Day {String(index + 1).padStart(2, "0")}:</span>
-                  <span>{heading || "Sightseeing & leisure"}</span>
-                </h3>
+                <div className="itinerary-day-heading-row">
+                  <h3 className="itinerary-day-heading" style={{ fontSize: "14pt", marginBottom: 0 }}>
+                    <span className="itinerary-day-num">Day {String(index + 1).padStart(2, "0")}:</span>
+                    <span>{heading || "Sightseeing & leisure"}</span>
+                  </h3>
+                  {(day.meal_plan || day.meals) && (
+                    <span className="itinerary-day-meals-inline">
+                      <span>Meals:</span>
+                      {[day.meal_plan, day.meals].filter(Boolean).join(" · ")}
+                    </span>
+                  )}
+                </div>
                 <div className="itinerary-day-body">
                   {paragraphs.map((para, i) => (
                     <p key={`p-${i}`} style={{ fontSize: "10.5pt", lineHeight: 1.6 }}>{para}</p>
                   ))}
                   {day.intro && <p>{day.intro}</p>}
-                  {points.length > 0 && (
+                  {(points.length > 0 || (day.activities && day.activities.some((a) => a.name.trim())) || Boolean(getDayCruiseSentence(day.cruise))) && (
                     <ul className="itinerary-day-bullets">
                       {points.map((pt, i) => (
                         <li key={`li-${i}`}>{pt}</li>
                       ))}
+                      {getDayCruiseSentence(day.cruise) && (
+                        <li key="cruise-item">{getDayCruiseSentence(day.cruise)}</li>
+                      )}
+                      {(day.activities ?? [])
+                        .filter((a) => a.name.trim())
+                        .map((a, i) => (
+                          <li key={`act-${i}`}>
+                            {formatDayActivitySentence(a, form.pricing_details.currency)}
+                          </li>
+                        ))}
                     </ul>
                   )}
                   {day.closing && <p style={{ marginTop: "2.5mm" }}>{day.closing}</p>}
                 </div>
-                {((day.meal_plan || day.meals) || transportSentence || hotelSentence) && (
+                {(transportSentence || hotelSentence || totalRooms > 0) && (
                   <div className="itinerary-day-meta" style={{ marginTop: "4mm", fontSize: "9.8pt" }}>
-                    {(day.meal_plan || day.meals) && <p><strong>Meals:</strong> {[day.meal_plan, day.meals].filter(Boolean).join(" · ")}</p>}
-                    {transportSentence && <p><strong>Transport:</strong> {transportSentence}</p>}
+                    {(transportSentence || totalRooms > 0) && (
+                      <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: "4mm" }}>
+                        <p style={{ margin: 0 }}>
+                          {transportSentence && (
+                            <>
+                              <strong>Transport:</strong> {transportSentence}
+                            </>
+                          )}
+                        </p>
+                        {totalRooms > 0 && (
+                          <p style={{ margin: 0, flexShrink: 0, whiteSpace: "nowrap" }}>
+                            <strong>No. of Rooms:</strong> {totalRooms}
+                          </p>
+                        )}
+                      </div>
+                    )}
                     {hotelSentence && <p><strong>Stay:</strong> {hotelSentence}</p>}
                   </div>
                 )}
@@ -1517,7 +1645,7 @@ export default function ItineraryPrintDocument({ form, advisorName }: {
                   >
                     {day.images.slice(0, day.image_layout === "1x2" ? 2 : 4).map((src, imgIdx) => (
                       // eslint-disable-next-line @next/next/no-img-element
-                      <img key={imgIdx} src={src} alt={`${heading || `Day ${index + 1}`} photo ${imgIdx + 1}`} />
+                      <img key={imgIdx} src={src} alt="" />
                     ))}
                   </div>
                 )}
@@ -1569,53 +1697,113 @@ export default function ItineraryPrintDocument({ form, advisorName }: {
                 );
               })()}
 
-              {([
-                ["Inclusion", inclusions],
-                ["Exclusion", exclusions],
-              ] as const).map(([label, items]) => items.length > 0 && (
-                <section className="itinerary-extra" key={label}>
-                  <h2>{label}</h2>
-                  <ul className="itinerary-tri-list">{items.map((item, index) => <li key={index}>{item}</li>)}</ul>
-                </section>
-              ))}
+              {(inclusions.length > 0 || exclusions.length > 0) && (
+                <div className="itinerary-inc-exc-grid">
+                  <section className="itinerary-inc-exc-box is-inclusion">
+                    <h2>Inclusion</h2>
+                    {inclusions.length > 0 ? (
+                      <ul className="itinerary-tri-list">
+                        {inclusions.map((item, index) => (
+                          <li key={index}>{item}</li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="text-xs text-slate-500">No inclusions listed.</p>
+                    )}
+                  </section>
+                  <section className="itinerary-inc-exc-box is-exclusion">
+                    <h2>Exclusion</h2>
+                    {exclusions.length > 0 ? (
+                      <ul className="itinerary-tri-list">
+                        {exclusions.map((item, index) => (
+                          <li key={index}>{item}</li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="text-xs text-slate-500">No exclusions listed.</p>
+                    )}
+                  </section>
+                </div>
+              )}
 
-              {(form.pricing_details.payment_option || form.terms_info.booking_policy) && (
-                <section className="itinerary-extra">
-                  <h2>Payment Mode &amp; Booking Policy</h2>
-                  {form.pricing_details.payment_option && (
-                    <p><strong>Payment Option:</strong> {form.pricing_details.payment_option}</p>
+              <section className="itinerary-extra">
+                <h2>Terms &amp; Conditions</h2>
+                <p>
+                  {form.terms_info.terms_conditions &&
+                  !form.terms_info.terms_conditions.includes("Standard hotel check-in is 2:00 PM")
+                    ? form.terms_info.terms_conditions
+                    : "Tour Payment by Guest:\n• The guest will have to make the 50% payment for confirming the services.\n• The guest will have to make the full payment before tour departure.\n• Any Hike in visa fee/VFS fees or increases in government tax are not under the company's control. Therefore, any such additional charges shall be paid by the guest.\nPayments can be made by Cheque, Demand Draft, NEFT, RTGS or IMPS. Cheque/Demand Draft should be in favour of “ASPIRE TOURISM INDIA PVT. LTD.”"}
+                </p>
+              </section>
+
+              <section className="itinerary-extra">
+                <h2>Payment Mode &amp; Booking Policy</h2>
+                {form.terms_info.booking_policy &&
+                  !form.terms_info.booking_policy.includes("25% advance payment at the time of booking") && (
+                    <p>{form.terms_info.booking_policy}</p>
                   )}
-                  {form.terms_info.booking_policy && <p>{form.terms_info.booking_policy}</p>}
-                </section>
-              )}
+                {(() => {
+                  const bank = getItineraryBankDetails(form);
+                  return (
+                    <table className="itinerary-bank-table">
+                      <tbody>
+                        <tr>
+                          <th>Beneficiary Name</th>
+                          <td>{bank.beneficiary_name}</td>
+                        </tr>
+                        <tr>
+                          <th>Bank Name</th>
+                          <td>{bank.bank_name}</td>
+                        </tr>
+                        <tr>
+                          <th>Account No</th>
+                          <td className="is-bold">{bank.account_no}</td>
+                        </tr>
+                        <tr>
+                          <th>IFSC Code</th>
+                          <td>{bank.ifsc_code}</td>
+                        </tr>
+                        <tr>
+                          <th>Currency</th>
+                          <td>{bank.currency}</td>
+                        </tr>
+                        <tr>
+                          <th>Branch Address</th>
+                          <td>{bank.branch_address}</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  );
+                })()}
+              </section>
 
-              {form.terms_info.cancellation_policy && (
-                <section className="itinerary-extra">
-                  <h2>Cancellation Policy</h2>
-                  <p>{form.terms_info.cancellation_policy}</p>
-                  <table className="itinerary-cancel-table">
-                    <thead>
-                      <tr>
-                        <th>When Cancellation Is Made</th>
-                        <th>Cancellation Charges</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <tr><td>30+ days prior to travel</td><td>10% of Tour Price</td></tr>
-                      <tr><td>15–29 days prior to travel</td><td>25% of Tour Price</td></tr>
-                      <tr><td>7–14 days prior to travel</td><td>50% of Tour Price</td></tr>
-                      <tr><td>Less than 7 days / No-show</td><td>100% Non-refundable</td></tr>
-                    </tbody>
-                  </table>
-                </section>
-              )}
-
-              {form.terms_info.terms_conditions && (
-                <section className="itinerary-extra">
-                  <h2>Terms &amp; Conditions</h2>
-                  <p>{form.terms_info.terms_conditions}</p>
-                </section>
-              )}
+              <section className="itinerary-extra">
+                <h2>Cancellation Policy</h2>
+                <p>
+                  {form.terms_info.cancellation_policy &&
+                  !form.terms_info.cancellation_policy.includes("30+ days prior to travel")
+                    ? form.terms_info.cancellation_policy
+                    : "• If the guest decides to cancel the tour for any reason whatsoever, then she/he shall give a written application to the company within a specified time limit along with the original receipt issued by the Company. Such cancellation will attract the cancellation charges stated hereunder.\n• Cancellation charges will be calculated on Gross Tour cost and the cancellation charges shall depend on the date of departure & the date of cancellation."}
+                </p>
+                <table className="itinerary-cancel-table">
+                  <thead>
+                    <tr>
+                      <th>No of days Prior to Departure</th>
+                      <th>% of Cancellation Charges</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr><td>10 Days Before</td><td>25%</td></tr>
+                    <tr><td>5 Days Before</td><td>50%</td></tr>
+                    <tr><td>2 Days Before</td><td>75%</td></tr>
+                    <tr><td>24 hrs. / No Show</td><td>100%</td></tr>
+                  </tbody>
+                </table>
+                <div className="itinerary-cancel-signoff">
+                  <div>*** Expecting your esteemed presence with us ***</div>
+                  <div>THANK YOU!</div>
+                </div>
+              </section>
 
               {form.package_info.special_notes && (
                 <section className="itinerary-extra">
@@ -1635,50 +1823,68 @@ export default function ItineraryPrintDocument({ form, advisorName }: {
       </article>
 
       {/* FEEDBACK / GOOGLE REVIEWS PAGE */}
+      {form.package_info.show_feedback_page && (
       <section className="itinerary-brochure-page itinerary-brochure-back itinerary-feedback-page">
-        <div className="itinerary-fb-header">
-          <h3 className="itinerary-fb-title">
-            Valuable Feedback <em>from Our Valued Customers</em>
-          </h3>
-          <div className="itinerary-fb-google">
-            <span>
-              <span style={{ color: "#60a5fa" }}>G</span>
-              <span style={{ color: "#f87171" }}>o</span>
-              <span style={{ color: "#fbbf24" }}>o</span>
-              <span style={{ color: "#60a5fa" }}>g</span>
-              <span style={{ color: "#4ade80" }}>l</span>
-              <span style={{ color: "#f87171" }}>e</span>
-            </span>
-            <span className="itinerary-fb-google-sub">Reviews</span>
-            <span>4.8</span>
-            <span className="itinerary-fb-stars">★★★★★</span>
-          </div>
-          <p className="itinerary-fb-intro">
-            Discover what our happy travelers have to say! From seamless planning to unforgettable experiences,
-            our customers share their heartfelt reviews about journeys crafted by Aspire Holidays.
-          </p>
-        </div>
-
-        <div className="itinerary-fb-grid">
-          {[
-            ["Priya & Karthik", "A Great Way to Explore Goa", "Every transfer, hotel check-in, and sightseeing stop was smoothly coordinated. Our family had a stress-free holiday from start to finish."],
-            ["Ramesh Sundaram", "An Unforgettable Holiday Experience", "Transparent pricing with zero hidden charges. The tour manager stayed in touch throughout and made the entire trip effortless."],
-            ["Lakshmi Narayanan", "Highly Recommend to Friends & Family", "Comfortable hotels, clean vehicles, and well-paced sightseeing days. We will definitely book our next vacation with Aspire Holidays."],
-            ["Arun Prakash", "Well-Organized & Reliable Team", "Everything was delivered exactly as promised in the itinerary. Great communication, timely pickups, and wonderful hospitality."],
-            ["Meena & Suresh", "Memorable Family Vacation", "Thank you to the Aspire Holidays team for customizing our trip around our parents' comfort and kids' interests."],
-            ["Dr. Vijayakumar", "Seamless Travel Planning", "From initial inquiry to final drop-off, the experience was truly professional. Great value and unforgettable memories!"],
-          ].map(([author, quoteTitle, body]) => (
-            <div className="itinerary-fb-card" key={author}>
-              <div>
-                <p className="itinerary-fb-author">{author}</p>
-                <p className="itinerary-fb-quote-title">&ldquo;{quoteTitle}&rdquo;</p>
-                <p className="itinerary-fb-body">{body}</p>
-              </div>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src="/images/feedback-page-bg.jpg?v=2"
+          alt="What Our Travelers Say"
+          className="itinerary-fb-bg"
+        />
+        {[
+          {
+            author: "Priya & Karthik",
+            title: "A Great Way to Explore Goa",
+            body: "Every transfer, hotel check-in, and sightseeing stop was smoothly coordinated. Our family had a stress-free holiday from start to finish.",
+            style: { left: "13%", top: "28%", width: "35%", height: "28%" },
+            small: false,
+          },
+          {
+            author: "Ramesh Sundaram",
+            title: "An Unforgettable Holiday",
+            body: "Transparent pricing with zero hidden charges. The tour manager stayed in touch throughout and made the entire trip effortless.",
+            style: { left: "52%", top: "28%", width: "35%", height: "28%" },
+            small: false,
+          },
+          {
+            author: "Lakshmi Narayanan",
+            title: "Highly Recommended",
+            body: "Comfortable hotels, clean vehicles, and well-paced sightseeing days. We will book again with Aspire Holidays.",
+            style: { left: "7.5%", top: "59.5%", width: "26%", height: "23%" },
+            small: true,
+          },
+          {
+            author: "Arun Prakash",
+            title: "Well-Organized Team",
+            body: "Everything was delivered exactly as promised in the itinerary. Timely pickups and wonderful hospitality.",
+            style: { left: "37%", top: "59.5%", width: "26%", height: "23%" },
+            small: true,
+          },
+          {
+            author: "Meena & Suresh",
+            title: "Memorable Family Trip",
+            body: "Thank you to Aspire Holidays for customizing our trip around our parents' comfort and kids' interests.",
+            style: { left: "66.5%", top: "59.5%", width: "26%", height: "23%" },
+            small: true,
+          },
+        ].map((review) => (
+          <div
+            key={review.author}
+            className={`itinerary-fb-slot${review.small ? " is-sm" : ""}`}
+            style={review.style}
+          >
+            <div className="itinerary-fb-slot-top">
+              <p className="itinerary-fb-author">{review.author}</p>
+              <p className="itinerary-fb-quote-title">&ldquo;{review.title}&rdquo;</p>
               <div className="itinerary-fb-stars">★★★★★</div>
             </div>
-          ))}
-        </div>
+            <div className="itinerary-fb-slot-bottom">
+              <p className="itinerary-fb-body">{review.body}</p>
+            </div>
+          </div>
+        ))}
       </section>
+      )}
 
       {/* FINAL PAGE: CLOSING BRAND PAGE */}
       <section className="itinerary-brochure-page itinerary-brochure-back itinerary-closing-page">

@@ -1,6 +1,10 @@
 "use client";
 
-import { useState, useEffect, Suspense } from "react";
+import { useState, useEffect, useMemo, Suspense } from "react";
+import { createPortal } from "react-dom";
+import { AlertTriangle, ExternalLink, X } from "lucide-react";
+import SearchableMasterSelect from "@/app/components/SearchableMasterSelect";
+import { HOTEL_CATEGORIES, filterMasterOptionsByDestination, type MasterEntry } from "@/app/lib/itineraryMasterData";
 import { useToast } from "@/app/components/ToastProvider";
 import { GROUP_TYPES } from "@/app/lib/groupTypes";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -20,6 +24,18 @@ function NewLeadForm() {
     lastThreeDigits: string;
     status: string;
   } | null>(null);
+  const [duplicateLead, setDuplicateLead] = useState<{
+    id: string;
+    lead_number: string;
+    status: string;
+    customer_name: string;
+    phone: string;
+    destination: string | null;
+    created_at: string;
+    branch_name: string | null;
+    employee_name: string | null;
+    team_leader_name: string | null;
+  } | null>(null);
   
   // Basic Info
   const [customerName, setCustomerName] = useState("");
@@ -32,6 +48,12 @@ function NewLeadForm() {
   const [departureCity, setDepartureCity] = useState("");
   const [customerLocation, setCustomerLocation] = useState("");
   const [travelDate, setTravelDate] = useState("");
+  const [hotelCategory, setHotelCategory] = useState("");
+  const [hotelPreference, setHotelPreference] = useState("");
+  const [seasonType, setSeasonType] = useState("");
+  const [vehiclePreference, setVehiclePreference] = useState("");
+  const [pickupLocation, setPickupLocation] = useState("");
+  const [dropLocation, setDropLocation] = useState("");
   const [adults, setAdults] = useState("2");
   const [children, setChildren] = useState("0");
   const [childAges, setChildAges] = useState<string[]>([]);
@@ -54,8 +76,118 @@ function NewLeadForm() {
   const [branches, setBranches] = useState<any[]>([]);
   const [teamLeaders, setTeamLeaders] = useState<any[]>([]);
   const [employees, setEmployees] = useState<any[]>([]);
+  const [masterEntries, setMasterEntries] = useState<MasterEntry[]>([]);
   const [allUsers, setAllUsers] = useState<any[]>([]);
   const [currentUser, setCurrentUser] = useState<any>(null);
+  const newLeadDraftKey = metaLeadId ? `new_lead_draft_${metaLeadId}` : "new_lead_draft";
+  const [draftLoaded, setDraftLoaded] = useState(false);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(newLeadDraftKey);
+      if (raw) {
+        const d = JSON.parse(raw);
+        if (typeof d.customerName === "string") setCustomerName(d.customerName);
+        if (typeof d.phone === "string") setPhone(d.phone);
+        if (typeof d.whatsapp === "string") setWhatsapp(d.whatsapp);
+        if (typeof d.email === "string") setEmail(d.email);
+        if (typeof d.destination === "string") setDestination(d.destination);
+        if (typeof d.destinationType === "string") setDestinationType(d.destinationType);
+        if (typeof d.departureCity === "string") setDepartureCity(d.departureCity);
+        if (typeof d.customerLocation === "string") setCustomerLocation(d.customerLocation);
+        if (typeof d.travelDate === "string") setTravelDate(d.travelDate);
+        if (typeof d.hotelCategory === "string") setHotelCategory(d.hotelCategory);
+        if (typeof d.hotelPreference === "string") setHotelPreference(d.hotelPreference);
+        if (typeof d.seasonType === "string") setSeasonType(d.seasonType);
+        if (typeof d.vehiclePreference === "string") setVehiclePreference(d.vehiclePreference);
+        if (typeof d.pickupLocation === "string") setPickupLocation(d.pickupLocation);
+        if (typeof d.dropLocation === "string") setDropLocation(d.dropLocation);
+        if (typeof d.adults === "string") setAdults(d.adults);
+        if (typeof d.children === "string") setChildren(d.children);
+        if (Array.isArray(d.childAges)) setChildAges(d.childAges);
+        if (typeof d.groupType === "string") setGroupType(d.groupType);
+        if (typeof d.leadSource === "string") setLeadSource(d.leadSource);
+        if (typeof d.priority === "string") setPriority(d.priority);
+        if (typeof d.branchId === "string") setBranchId(d.branchId);
+        if (typeof d.teamLeaderId === "string") setTeamLeaderId(d.teamLeaderId);
+        if (typeof d.employeeId === "string") setEmployeeId(d.employeeId);
+        if (typeof d.adminRemark === "string") setAdminRemark(d.adminRemark);
+      }
+    } catch {
+      // ignore storage errors
+    } finally {
+      setDraftLoaded(true);
+    }
+  }, [newLeadDraftKey]);
+
+  useEffect(() => {
+    if (!draftLoaded) return;
+    const timer = window.setTimeout(() => {
+      try {
+        localStorage.setItem(
+          newLeadDraftKey,
+          JSON.stringify({
+            customerName,
+            phone,
+            whatsapp,
+            email,
+            destination,
+            destinationType,
+            departureCity,
+            customerLocation,
+            travelDate,
+            hotelCategory,
+            hotelPreference,
+            seasonType,
+            vehiclePreference,
+            pickupLocation,
+            dropLocation,
+            adults,
+            children,
+            childAges,
+            groupType,
+            leadSource,
+            priority,
+            branchId,
+            teamLeaderId,
+            employeeId,
+            adminRemark,
+          })
+        );
+      } catch {
+        // ignore storage errors
+      }
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [
+    draftLoaded,
+    newLeadDraftKey,
+    customerName,
+    phone,
+    whatsapp,
+    email,
+    destination,
+    destinationType,
+    departureCity,
+    customerLocation,
+    travelDate,
+    hotelCategory,
+    hotelPreference,
+    seasonType,
+    vehiclePreference,
+    pickupLocation,
+    dropLocation,
+    adults,
+    children,
+    childAges,
+    groupType,
+    leadSource,
+    priority,
+    branchId,
+    teamLeaderId,
+    employeeId,
+    adminRemark,
+  ]);
 
   // Load Meta Lead info if metaLeadId is provided
   useEffect(() => {
@@ -145,7 +277,34 @@ function NewLeadForm() {
       .then(res => res.json())
       .then(data => setBranches(Array.isArray(data) ? data : []))
       .catch(console.error);
+
+    // Fetch Master Data (Hotels & Vehicles)
+    fetch("/api/itinerary-master-data")
+      .then(res => res.json())
+      .then(data => setMasterEntries(Array.isArray(data?.entries) ? data.entries : []))
+      .catch(console.error);
   }, []);
+
+  const destinationOptions = useMemo(
+    () =>
+      masterEntries
+        .filter((e) => e.kind === "LOCATION" && !e.locationId)
+        .sort((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" }))
+        .map((e) => ({
+          id: e.id,
+          name: e.name,
+          subtitle: e.description || undefined,
+        })),
+    [masterEntries],
+  );
+  const hotelOptions = useMemo(
+    () => filterMasterOptionsByDestination(masterEntries, destination, "HOTEL", hotelCategory),
+    [masterEntries, destination, hotelCategory],
+  );
+  const vehicleOptions = useMemo(
+    () => filterMasterOptionsByDestination(masterEntries, destination, "TRANSPORT"),
+    [masterEntries, destination],
+  );
 
   useEffect(() => {
     if (!branchId) {
@@ -237,9 +396,11 @@ function NewLeadForm() {
       }
     }
 
+    await submitLead(false);
+  };
+
+  const submitLead = async (allowDuplicate = false) => {
     setIsSubmitting(true);
-    
-    // Removed destination and departure city client-side validations here
 
     const payload = {
       client_name: customerName,
@@ -251,6 +412,12 @@ function NewLeadForm() {
       departure_city: departureCity,
       customer_location: customerLocation,
       expected_travel_date: travelDate,
+      hotel_category: hotelCategory,
+      hotel_preference: hotelPreference,
+      season_type: seasonType,
+      vehicle_preference: vehiclePreference,
+      pickup_location: pickupLocation,
+      drop_location: dropLocation,
       adults: parseInt(adults, 10) || 1,
       children: parseInt(children, 10) || 0,
       child_ages: childAges.map(age => parseFloat(age) || 0),
@@ -262,8 +429,9 @@ function NewLeadForm() {
       employee_id: employeeId || null,
       admin_remark: adminRemark,
       meta_lead_id: metaLeadId || undefined,
+      allow_duplicate: allowDuplicate,
     };
-    
+
     try {
       const res = await fetch("/api/leads", {
         method: "POST",
@@ -272,10 +440,20 @@ function NewLeadForm() {
       });
 
       const data = await res.json();
+      if (res.status === 409 && data?.duplicateLead) {
+        setDuplicateLead(data.duplicateLead);
+        return;
+      }
       if (!res.ok) {
         throw new Error(data.error || "Failed to create lead");
       }
 
+      try {
+        localStorage.removeItem(newLeadDraftKey);
+      } catch {
+        // ignore storage errors
+      }
+      setDuplicateLead(null);
       success("Lead created successfully");
       router.push("/dashboard/leads/" + data.lead.id);
     } catch (error: any) {
@@ -371,7 +549,13 @@ function NewLeadForm() {
             <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-[2fr_1.5fr_1.5fr] gap-4">
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">Destination</label>
-                <input type="text" value={destination} onChange={e => setDestination(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                <SearchableMasterSelect
+                  value={destination}
+                  onChange={setDestination}
+                  options={destinationOptions}
+                  placeholder="Enter or search destination (e.g. Goa, Dubai)..."
+                  emptyMessage="No matching destinations found"
+                />
               </div>
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">Destination Type</label>
@@ -389,7 +573,7 @@ function NewLeadForm() {
                 </select>
               </div>
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">Expected Travel Date</label>
+                <label className="block text-sm font-medium text-slate-700 mb-1">Date of Travel</label>
                 <input type="date" value={travelDate} onChange={e => setTravelDate(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500" />
               </div>
             </div>
@@ -400,6 +584,86 @@ function NewLeadForm() {
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1">Customer Location</label>
               <input type="text" value={customerLocation} onChange={e => setCustomerLocation(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500" />
+            </div>
+            <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">Hotel Category</label>
+                <select
+                  value={hotelCategory}
+                  onChange={(e) => {
+                    setHotelCategory(e.target.value);
+                    setHotelPreference("");
+                  }}
+                  className={`w-full px-3 py-2 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 ${!hotelCategory ? "text-slate-400" : "text-slate-900"}`}
+                >
+                  <option value="" className="text-slate-400">All Categories</option>
+                  {HOTEL_CATEGORIES.map((cat) => (
+                    <option key={cat} value={cat} className="text-slate-900">
+                      {cat}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">Hotels</label>
+                <SearchableMasterSelect
+                  value={hotelPreference}
+                  onChange={(val) => {
+                    setHotelPreference(val);
+                    if (!hotelCategory && val) {
+                      const matched = hotelOptions.find(
+                        (opt) => opt.name.trim().toLowerCase() === val.trim().toLowerCase(),
+                      );
+                      if (matched?.category) setHotelCategory(matched.category);
+                    }
+                  }}
+                  options={hotelOptions}
+                  placeholder="Search or select hotel (A–Z)..."
+                  emptyMessage="No matching hotels found"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">Season</label>
+                <select
+                  value={seasonType}
+                  onChange={(e) => setSeasonType(e.target.value)}
+                  className={`w-full px-3 py-2 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 ${!seasonType ? "text-slate-400" : "text-slate-900"}`}
+                >
+                  <option value="" className="text-slate-400">Select Season</option>
+                  <option value="seasonal" className="text-slate-900">Seasonal</option>
+                  <option value="off-season" className="text-slate-900">Unseasonal</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Vehicles</label>
+              <SearchableMasterSelect
+                value={vehiclePreference}
+                onChange={setVehiclePreference}
+                options={vehicleOptions}
+                placeholder="Search or select vehicle (A–Z)..."
+                emptyMessage="No matching vehicles found"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Pick-up Location</label>
+              <input
+                type="text"
+                value={pickupLocation}
+                onChange={e => setPickupLocation(e.target.value)}
+                placeholder="e.g. Airport / Railway Station / City"
+                className="w-full px-3 py-2 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Drop Location</label>
+              <input
+                type="text"
+                value={dropLocation}
+                onChange={e => setDropLocation(e.target.value)}
+                placeholder="e.g. Airport / Railway Station / City"
+                className="w-full px-3 py-2 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
             </div>
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1">Adults</label>
@@ -565,6 +829,128 @@ function NewLeadForm() {
           </button>
         </div>
       </form>
+
+      {duplicateLead && typeof document !== "undefined" && createPortal(
+        <div
+          className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="duplicate-lead-title"
+        >
+          <div className="w-full max-w-lg overflow-hidden rounded-2xl border border-amber-200 bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-amber-100 bg-amber-50 px-5 py-4">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-700">
+                  <AlertTriangle size={18} />
+                </div>
+                <div>
+                  <h2 id="duplicate-lead-title" className="text-base font-bold text-[#081F3A]">
+                    Duplicate Lead Detected
+                  </h2>
+                  <p className="text-xs text-slate-600">
+                    A lead with the same client name and contact number already exists.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDuplicateLead(null)}
+                aria-label="Close duplicate lead modal"
+                className="rounded-lg p-1 text-slate-400 hover:bg-white hover:text-slate-600"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="space-y-3 p-5 text-sm">
+              <div className="grid grid-cols-2 gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 text-xs">
+                <div>
+                  <span className="block font-semibold uppercase tracking-wider text-slate-500">Lead ID</span>
+                  <span className="mt-0.5 block font-bold text-[#081F3A]">{duplicateLead.lead_number}</span>
+                </div>
+                <div>
+                  <span className="block font-semibold uppercase tracking-wider text-slate-500">Status</span>
+                  <span className="mt-0.5 inline-block rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 font-semibold text-blue-700">
+                    {duplicateLead.status}
+                  </span>
+                </div>
+                <div>
+                  <span className="block font-semibold uppercase tracking-wider text-slate-500">Name</span>
+                  <span className="mt-0.5 block font-semibold text-slate-900">{duplicateLead.customer_name}</span>
+                </div>
+                <div>
+                  <span className="block font-semibold uppercase tracking-wider text-slate-500">Phone</span>
+                  <span className="mt-0.5 block font-semibold text-slate-900">{duplicateLead.phone}</span>
+                </div>
+                <div>
+                  <span className="block font-semibold uppercase tracking-wider text-slate-500">Destination</span>
+                  <span className="mt-0.5 block font-medium text-slate-800">{duplicateLead.destination || "—"}</span>
+                </div>
+                <div>
+                  <span className="block font-semibold uppercase tracking-wider text-slate-500">Created Date</span>
+                  <span className="mt-0.5 block font-medium text-slate-800">
+                    {new Date(duplicateLead.created_at).toLocaleDateString("en-IN", {
+                      day: "2-digit",
+                      month: "short",
+                      year: "numeric",
+                    })}
+                  </span>
+                </div>
+                <div>
+                  <span className="block font-semibold uppercase tracking-wider text-slate-500">Branch</span>
+                  <span className="mt-0.5 block font-medium text-slate-800">{duplicateLead.branch_name || "—"}</span>
+                </div>
+                <div>
+                  <span className="block font-semibold uppercase tracking-wider text-slate-500">Assigned To</span>
+                  <span className="mt-0.5 block font-medium text-slate-800">
+                    {[
+                      duplicateLead.employee_name ? `Emp: ${duplicateLead.employee_name}` : null,
+                      duplicateLead.team_leader_name ? `TL: ${duplicateLead.team_leader_name}` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ") || "Unassigned"}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between pt-1">
+                <Link
+                  href={`/dashboard/leads/${duplicateLead.id}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#23528e] hover:underline"
+                >
+                  View Previous Lead <ExternalLink size={13} />
+                </Link>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-slate-200 bg-slate-50 px-5 py-3.5">
+              <button
+                type="button"
+                onClick={() => setDuplicateLead(null)}
+                disabled={isSubmitting}
+                className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void submitLead(true)}
+                disabled={isSubmitting}
+                className="rounded-lg bg-amber-600 px-4 py-2 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
+              >
+                {isSubmitting
+                  ? "Creating..."
+                  : assignedMetaInfo || employeeId || teamLeaderId
+                    ? "Assign & Create Anyway"
+                    : "Create Lead Anyway"}
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
     </div>
   );
 }

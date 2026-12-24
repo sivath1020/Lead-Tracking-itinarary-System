@@ -36,16 +36,9 @@ export async function GET(request: Request) {
     const includeMeta = searchParams.get("meta") === "1";
 
     const leadScope = getLeadScopeForRole(session.role, session.id);
-    const itineraryScope: Prisma.ItineraryWhereInput = {
-      OR: [
-        { lead_id: null, owner_id: session.id },
-        { lead: { is: leadScope } },
-      ],
-    };
 
     const itineraries = await prisma.itinerary.findMany({
       where: {
-        ...itineraryScope,
         ...(leadId ? { lead_id: leadId } : {}),
       },
       orderBy: { updated_at: "desc" },

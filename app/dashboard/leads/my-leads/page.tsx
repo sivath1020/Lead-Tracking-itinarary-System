@@ -4,9 +4,23 @@ import { ActiveLeadsIcon, ConvertedLeadsIcon, TotalLeadsIcon } from "@/app/compo
 import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Filter, X, Plus, Users, MapPin, Eye, Clock, CheckCircle2, Pencil } from "lucide-react";
+import { Filter, X, Plus, Users, XCircle, Clock } from "lucide-react";
 import LeadsTable from "@/app/components/LeadsTable";
 import { LEAD_STATUS_OPTIONS, getLeadStatusLabel } from "@/app/lib/leadStatus";
+import { GROUP_TYPES } from "@/app/lib/groupTypes";
+
+const LEAD_SOURCE_OPTIONS = [
+  "Meta Ads",
+  "Social Media",
+  "Website",
+  "WhatsApp",
+  "Walk-in",
+  "Referral",
+  "Calls",
+  "Existing",
+  "Own",
+  "Other",
+] as const;
 
 export default function MyLeadsPage() {
   const [leads, setLeads] = useState<any[]>([]);
@@ -22,6 +36,8 @@ export default function MyLeadsPage() {
   const [overallLeadsCount, setOverallLeadsCount] = useState(0);
   const [activeLeadsCount, setActiveLeadsCount] = useState<number>(0);
   const [convertedLeadsCount, setConvertedLeadsCount] = useState<number>(0);
+  const [lostLeadsCount, setLostLeadsCount] = useState<number>(0);
+  const [followupLeadsCount, setFollowupLeadsCount] = useState<number>(0);
   const [searchQuery, setSearchQuery] = useState<string>("");
   const searchTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
@@ -32,6 +48,8 @@ export default function MyLeadsPage() {
   const [customMonth, setCustomMonth] = useState("");
   const [customYear, setCustomYear] = useState("");
   const [status, setStatus] = useState("all");
+  const [leadSource, setLeadSource] = useState("all");
+  const [groupType, setGroupType] = useState("all");
   const [branchId, setBranchId] = useState("all");
   const [teamLeaderId, setTeamLeaderId] = useState("all");
   const [employeeId, setEmployeeId] = useState("all");
@@ -111,6 +129,12 @@ export default function MyLeadsPage() {
           if (data.pagination.convertedCount !== undefined) {
             setConvertedLeadsCount(data.pagination.convertedCount);
           }
+          if (data.pagination.lostCount !== undefined) {
+            setLostLeadsCount(data.pagination.lostCount);
+          }
+          if (data.pagination.followupCount !== undefined) {
+            setFollowupLeadsCount(data.pagination.followupCount);
+          }
         } else if (Array.isArray(data)) {
           setLeads(data);
           setTotalLeadsCount(data.length);
@@ -118,7 +142,10 @@ export default function MyLeadsPage() {
           setTotalPages(Math.ceil(data.length / 30) || 1);
           const conv = data.filter(l => l.status === 'CONVERTED' || l.status === 'Converted').length;
           const lost = data.filter(l => l.status === 'LOST' || l.status === 'Lost').length;
+          const fu = data.filter(l => l.status === 'FOLLOW_UP' || l.status === 'Follow-up').length;
           setConvertedLeadsCount(conv);
+          setLostLeadsCount(lost);
+          setFollowupLeadsCount(fu);
           setActiveLeadsCount(Math.max(0, data.length - conv - lost));
         }
         setIsLoaded(true);
@@ -137,6 +164,8 @@ export default function MyLeadsPage() {
     const mMonth = params.get("month") || "";
     const mYear = params.get("year") || "";
     const st = params.get("status") || "all";
+    const ls = params.get("leadSource") || "all";
+    const gt = params.get("groupType") || "all";
     const bId = params.get("branchId") || "all";
     const tlId = params.get("teamLeaderId") || "all";
     const empId = params.get("employeeId") || "all";
@@ -172,6 +201,8 @@ export default function MyLeadsPage() {
     }
 
     setStatus(st);
+    setLeadSource(ls);
+    setGroupType(gt);
     setBranchId(bId);
     setTeamLeaderId(tlId);
     setEmployeeId(empId);
@@ -201,6 +232,12 @@ export default function MyLeadsPage() {
     if (st !== "all") {
       active.push({ type: "status", value: st, label: `Status: ${st === "ACTIVE" ? "Active Leads" : getLeadStatusLabel(st)}` });
     }
+    if (ls !== "all") {
+      active.push({ type: "leadSource", value: ls, label: `Source: ${ls}` });
+    }
+    if (gt !== "all") {
+      active.push({ type: "groupType", value: gt, label: `Group: ${gt}` });
+    }
 
     if (bId !== "all") {
       const b = branches.find(item => item.id === bId);
@@ -227,6 +264,8 @@ export default function MyLeadsPage() {
     customMonth?: string;
     customYear?: string;
     status?: string;
+    leadSource?: string;
+    groupType?: string;
     branchId?: string;
     teamLeaderId?: string;
     employeeId?: string;
@@ -241,6 +280,8 @@ export default function MyLeadsPage() {
     const curCustomMonth = overrides?.customMonth !== undefined ? overrides.customMonth : customMonth;
     const curCustomYear = overrides?.customYear !== undefined ? overrides.customYear : customYear;
     const curStatus = overrides?.status !== undefined ? overrides.status : status;
+    const curLeadSource = overrides?.leadSource !== undefined ? overrides.leadSource : leadSource;
+    const curGroupType = overrides?.groupType !== undefined ? overrides.groupType : groupType;
     const curBranchId = overrides?.branchId !== undefined ? overrides.branchId : branchId;
     const curTeamLeaderId = overrides?.teamLeaderId !== undefined ? overrides.teamLeaderId : teamLeaderId;
     const curEmployeeId = overrides?.employeeId !== undefined ? overrides.employeeId : employeeId;
@@ -279,6 +320,14 @@ export default function MyLeadsPage() {
 
     if (curStatus !== "all") {
       params.append("status", curStatus);
+    }
+
+    if (curLeadSource !== "all") {
+      params.append("leadSource", curLeadSource);
+    }
+
+    if (curGroupType !== "all") {
+      params.append("groupType", curGroupType);
     }
 
     if (curBranchId !== "all") {
@@ -390,18 +439,32 @@ export default function MyLeadsPage() {
       .catch(console.error);
   }, []);
 
-  const handleApplyFilters = () => {
+  const executeApplyFilters = (overrides?: {
+    dateRange?: string;
+    customDate?: string;
+    monthRange?: string;
+    customMonth?: string;
+    customYear?: string;
+    status?: string;
+    leadSource?: string;
+    groupType?: string;
+    branchId?: string;
+    teamLeaderId?: string;
+    employeeId?: string;
+  }) => {
     setCurrentPage(1);
-    const params = buildFilterQuery({ page: 1 });
-    const curDateRange = dateRange;
-    const curCustomDate = customDate;
-    const curMonthRange = monthRange;
-    const curCustomMonth = customMonth;
-    const curCustomYear = customYear;
-    const curStatus = status;
-    const curBranchId = branchId;
-    const curTeamLeaderId = teamLeaderId;
-    const curEmployeeId = employeeId;
+    const params = buildFilterQuery({ page: 1, ...overrides });
+    const curDateRange = overrides?.dateRange !== undefined ? overrides.dateRange : dateRange;
+    const curCustomDate = overrides?.customDate !== undefined ? overrides.customDate : customDate;
+    const curMonthRange = overrides?.monthRange !== undefined ? overrides.monthRange : monthRange;
+    const curCustomMonth = overrides?.customMonth !== undefined ? overrides.customMonth : customMonth;
+    const curCustomYear = overrides?.customYear !== undefined ? overrides.customYear : customYear;
+    const curStatus = overrides?.status !== undefined ? overrides.status : status;
+    const curLeadSource = overrides?.leadSource !== undefined ? overrides.leadSource : leadSource;
+    const curGroupType = overrides?.groupType !== undefined ? overrides.groupType : groupType;
+    const curBranchId = overrides?.branchId !== undefined ? overrides.branchId : branchId;
+    const curTeamLeaderId = overrides?.teamLeaderId !== undefined ? overrides.teamLeaderId : teamLeaderId;
+    const curEmployeeId = overrides?.employeeId !== undefined ? overrides.employeeId : employeeId;
 
     const active: { type: string; value: string; label: string }[] = [];
 
@@ -424,6 +487,14 @@ export default function MyLeadsPage() {
 
     if (curStatus !== "all") {
       active.push({ type: "status", value: curStatus, label: `Status: ${curStatus === "ACTIVE" ? "Active Leads" : getLeadStatusLabel(curStatus)}` });
+    }
+
+    if (curLeadSource !== "all") {
+      active.push({ type: "leadSource", value: curLeadSource, label: `Source: ${curLeadSource}` });
+    }
+
+    if (curGroupType !== "all") {
+      active.push({ type: "groupType", value: curGroupType, label: `Group: ${curGroupType}` });
     }
 
     if (curBranchId !== "all") {
@@ -456,13 +527,25 @@ export default function MyLeadsPage() {
     setShowFilters(false);
   };
 
-  const showLeadBucket = (nextStatus: "all" | "ACTIVE" | "CONVERTED") => {
+  const handleApplyFilters = () => {
+    executeApplyFilters();
+  };
+
+  const handleSummaryCardClick = (nextStatus: "all" | "ACTIVE" | "CONVERTED" | "LOST" | "FOLLOW_UP") => {
+    setStatus(nextStatus);
+    setCurrentPage(1);
+    executeApplyFilters({ status: nextStatus });
+  };
+
+  const handleResetFilters = () => {
     setDateRange("all");
     setCustomDate("");
     setMonthRange("all");
     setCustomMonth("");
     setCustomYear("");
-    setStatus(nextStatus);
+    setStatus("all");
+    setLeadSource("all");
+    setGroupType("all");
     setBranchId("all");
     setTeamLeaderId("all");
     setEmployeeId("all");
@@ -470,22 +553,16 @@ export default function MyLeadsPage() {
     setSortOrder("asc");
     setSearchQuery("");
     setCurrentPage(1);
-    setActiveFilters(nextStatus === "all" ? [] : [{
-      type: "status",
-      value: nextStatus,
-      label: nextStatus === "ACTIVE" ? "Status: Active Leads" : "Status: Converted",
-    }]);
+    setActiveFilters([]);
     const params = new URLSearchParams({ page: "1", limit: "30" });
     if (currentUserId) params.set("employeeId", currentUserId);
-    if (nextStatus !== "all") params.set("status", nextStatus);
     const query = `?${params.toString()}`;
-    window.history.replaceState(null, "", window.location.pathname + (nextStatus === "all" ? "" : query));
-    if (nextStatus === "all") sessionStorage.removeItem("my_leads_filters");
-    else sessionStorage.setItem("my_leads_filters", query);
+    if (typeof window !== "undefined") {
+      window.history.replaceState(null, "", window.location.pathname);
+      sessionStorage.removeItem("my_leads_filters");
+    }
     fetchLeads(query);
   };
-
-  const handleResetFilters = () => showLeadBucket("all");
 
   const handleBranchChange = (e: any) => {
     setBranchId(e.target.value);
@@ -499,28 +576,45 @@ export default function MyLeadsPage() {
   };
 
   const handleRemoveFilter = (type: string) => {
+    const overrides: any = {};
     if (type === "date" || type === "dateRange") {
       setDateRange("all");
       setCustomDate("");
+      overrides.dateRange = "all";
+      overrides.customDate = "";
     } else if (type === "month" || type === "monthRange") {
       setMonthRange("all");
       setCustomMonth("");
       setCustomYear("");
+      overrides.monthRange = "all";
+      overrides.customMonth = "";
+      overrides.customYear = "";
     } else if (type === "status") {
       setStatus("all");
+      overrides.status = "all";
+    } else if (type === "leadSource") {
+      setLeadSource("all");
+      overrides.leadSource = "all";
+    } else if (type === "groupType") {
+      setGroupType("all");
+      overrides.groupType = "all";
     } else if (type === "branch") {
       setBranchId("all");
       setTeamLeaderId("all");
       setEmployeeId("all");
+      overrides.branchId = "all";
+      overrides.teamLeaderId = "all";
+      overrides.employeeId = "all";
     } else if (type === "teamLeader") {
       setTeamLeaderId("all");
       setEmployeeId("all");
+      overrides.teamLeaderId = "all";
+      overrides.employeeId = "all";
     } else if (type === "employee") {
       setEmployeeId("all");
+      overrides.employeeId = "all";
     }
-    // We need to re-apply the remaining active filters
-    // A simple way is to use a setTimeout to let state update, then call apply
-    setTimeout(handleApplyFilters, 0);
+    executeApplyFilters(overrides);
   };
 
   if (!isLoaded && leads.length === 0) return <div className="p-8 text-slate-500">Loading...</div>;
@@ -528,6 +622,58 @@ export default function MyLeadsPage() {
   const totalLeads = overallLeadsCount;
   const convertedLeads = convertedLeadsCount;
   const activeLeads = activeLeadsCount;
+  const isEmployeeOrFreelance =
+    currentUserRole === "" || currentUserRole === "EMPLOYEE" || currentUserRole === "FREELANCE";
+
+  const summaryCards: {
+    key: "all" | "ACTIVE" | "CONVERTED" | "LOST" | "FOLLOW_UP";
+    label: string;
+    count: number;
+    icon: any;
+    color: string;
+    activeClass: string;
+  }[] = [
+    {
+      key: "all",
+      label: "Total Leads",
+      count: totalLeads,
+      icon: TotalLeadsIcon,
+      color: "text-[#081F3A]",
+      activeClass: "bg-[#081F3A] border-[#081F3A] text-white [&_span]:text-white",
+    },
+    {
+      key: "ACTIVE",
+      label: "Active Leads",
+      count: activeLeads,
+      icon: ActiveLeadsIcon,
+      color: "text-blue-700",
+      activeClass: "bg-blue-700 border-blue-700 text-white [&_span]:text-white",
+    },
+    {
+      key: "CONVERTED",
+      label: "Converted",
+      count: convertedLeads,
+      icon: ConvertedLeadsIcon,
+      color: "text-emerald-700",
+      activeClass: "bg-emerald-700 border-emerald-700 text-white [&_span]:text-white",
+    },
+    {
+      key: "LOST",
+      label: "Lost Leads",
+      count: lostLeadsCount,
+      icon: XCircle,
+      color: "text-red-600",
+      activeClass: "bg-red-600 border-red-600 text-white [&_span]:text-white",
+    },
+    {
+      key: "FOLLOW_UP",
+      label: "Follow-up",
+      count: followupLeadsCount,
+      icon: Clock,
+      color: "text-amber-600",
+      activeClass: "bg-amber-600 border-amber-600 text-white [&_span]:text-white",
+    },
+  ];
 
   return (
     <div className="space-y-6 pb-12 font-sans">
@@ -557,18 +703,32 @@ export default function MyLeadsPage() {
           </div>
           
           <div className="flex flex-wrap items-center gap-3 mt-6">
-            <button type="button" onClick={() => showLeadBucket("all")} className="flex flex-col bg-white/80 backdrop-blur-md border border-white/60 px-4 py-2 rounded-[10px] shadow-sm min-w-[110px] text-left transition-colors hover:bg-blue-700 [&:hover_span]:text-white focus-visible:outline-2 focus-visible:outline-blue-700">
-              <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-0.5"><span className="inline-flex items-center gap-1.5"><TotalLeadsIcon size={22} />Total Leads</span></span>
-              <span className="text-[17px] md:text-[20px] font-[650] leading-snug text-[#081F3A] leading-none">{totalLeads}</span>
-            </button>
-            <button type="button" onClick={() => showLeadBucket("ACTIVE")} className="flex flex-col bg-white/80 backdrop-blur-md border border-white/60 px-4 py-2 rounded-[10px] shadow-sm min-w-[110px] text-left transition-colors hover:bg-blue-700 [&:hover_span]:text-white focus-visible:outline-2 focus-visible:outline-blue-700">
-              <span className="text-[10px] font-bold text-blue-600 uppercase tracking-wider mb-0.5"><span className="inline-flex items-center gap-1.5"><ActiveLeadsIcon size={22} />Active Leads</span></span>
-              <span className="text-[17px] md:text-[20px] font-[650] leading-snug text-blue-700 leading-none">{activeLeads}</span>
-            </button>
-            <button type="button" onClick={() => showLeadBucket("CONVERTED")} className="flex flex-col bg-white/80 backdrop-blur-md border border-white/60 px-4 py-2 rounded-[10px] shadow-sm min-w-[110px] text-left transition-colors hover:bg-blue-700 [&:hover_span]:text-white focus-visible:outline-2 focus-visible:outline-blue-700">
-              <span className="text-[10px] font-bold text-emerald-600 uppercase tracking-wider mb-0.5"><span className="inline-flex items-center gap-1.5"><ConvertedLeadsIcon size={22} />Converted</span></span>
-              <span className="text-[17px] md:text-[20px] font-[650] leading-snug text-emerald-700 leading-none">{convertedLeads}</span>
-            </button>
+            {summaryCards.map(({ key, label, count, icon: Icon, color, activeClass }) => {
+              const isActive = status === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => handleSummaryCardClick(key)}
+                  aria-pressed={isActive}
+                  className={`flex flex-col border px-4 py-2 rounded-[10px] shadow-sm min-w-[110px] text-left transition-colors focus-visible:outline-2 focus-visible:outline-blue-700 ${
+                    isActive
+                      ? activeClass
+                      : "bg-white/85 backdrop-blur-md border-white/60 hover:bg-blue-700 [&:hover_span]:text-white"
+                  }`}
+                >
+                  <span className={`text-[10px] font-bold uppercase tracking-wider mb-0.5 ${isActive ? "text-white" : color}`}>
+                    <span className="inline-flex items-center gap-1.5">
+                      <Icon size={18} />
+                      {label}
+                    </span>
+                  </span>
+                  <span className={`text-[17px] md:text-[20px] font-[650] leading-snug leading-none tabular-nums ${isActive ? "text-white" : color}`}>
+                    {count}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </div>
 
@@ -579,7 +739,7 @@ export default function MyLeadsPage() {
           >
             <Filter size={16} /> Filters
           </button>
-          {currentUserRole !== "" && currentUserRole !== "EMPLOYEE" && (
+          {!isEmployeeOrFreelance && (
             <Link href="/dashboard/leads/new" className="w-full sm:w-auto">
               <button className="crm-add-button crm-lead-create hover:bg-blue-700 w-full shadow-sm">
                 <Plus size={18} /> New Lead
@@ -654,37 +814,60 @@ export default function MyLeadsPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-5 mt-5">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5 mt-5">
             <div>
-              <label className="block text-[11px] md:text-[12px] font-bold text-slate-500 uppercase tracking-wider mb-2">Branch</label>
-              <select value={branchId} onChange={handleBranchChange} className="w-full border border-slate-200 rounded-xl px-4 py-2.5 text-sm font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 bg-slate-50/50 hover:bg-slate-50 transition">
-                <option value="all">All Branches</option>
-                {branches.map(b => (
-                  <option key={b.id} value={b.id}>{b.branch_name}</option>
+              <label className="block text-[11px] md:text-[12px] font-bold text-slate-500 uppercase tracking-wider mb-2">Lead Source</label>
+              <select value={leadSource} onChange={e => setLeadSource(e.target.value)} className="w-full border border-slate-200 rounded-xl px-4 py-2.5 text-sm font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 bg-slate-50/50 hover:bg-slate-50 transition">
+                <option value="all">All Sources</option>
+                {LEAD_SOURCE_OPTIONS.map((src) => (
+                  <option key={src} value={src}>{src}</option>
                 ))}
               </select>
             </div>
-
             <div>
-              <label className="block text-[11px] md:text-[12px] font-bold text-slate-500 uppercase tracking-wider mb-2">Team Leader / Allocator</label>
-              <select value={teamLeaderId} onChange={handleTeamLeaderChange} className="w-full border border-slate-200 rounded-xl px-4 py-2.5 text-sm font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 bg-slate-50/50 hover:bg-slate-50 transition">
-                <option value="all">All Team Leaders</option>
-                {teamLeaders.map(tl => (
-                  <option key={tl.id} value={tl.id}>{tl.name}</option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-[11px] md:text-[12px] font-bold text-slate-500 uppercase tracking-wider mb-2">Employee</label>
-              <select value={employeeId} onChange={e => setEmployeeId(e.target.value)} className="w-full border border-slate-200 rounded-xl px-4 py-2.5 text-sm font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 bg-slate-50/50 hover:bg-slate-50 transition">
-                <option value="all">All Employees</option>
-                {employees.map(emp => (
-                  <option key={emp.id} value={emp.id}>{emp.name}</option>
+              <label className="block text-[11px] md:text-[12px] font-bold text-slate-500 uppercase tracking-wider mb-2">Group Type</label>
+              <select value={groupType} onChange={e => setGroupType(e.target.value)} className="w-full border border-slate-200 rounded-xl px-4 py-2.5 text-sm font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 bg-slate-50/50 hover:bg-slate-50 transition">
+                <option value="all">All Group Types</option>
+                {GROUP_TYPES.map((gt) => (
+                  <option key={gt} value={gt}>{gt}</option>
                 ))}
               </select>
             </div>
           </div>
+
+          {!isEmployeeOrFreelance && (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-5 mt-5">
+              <div>
+                <label className="block text-[11px] md:text-[12px] font-bold text-slate-500 uppercase tracking-wider mb-2">Branch</label>
+                <select value={branchId} onChange={handleBranchChange} className="w-full border border-slate-200 rounded-xl px-4 py-2.5 text-sm font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 bg-slate-50/50 hover:bg-slate-50 transition">
+                  <option value="all">All Branches</option>
+                  {branches.map(b => (
+                    <option key={b.id} value={b.id}>{b.branch_name}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] md:text-[12px] font-bold text-slate-500 uppercase tracking-wider mb-2">Team Leader / Allocator</label>
+                <select value={teamLeaderId} onChange={handleTeamLeaderChange} className="w-full border border-slate-200 rounded-xl px-4 py-2.5 text-sm font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 bg-slate-50/50 hover:bg-slate-50 transition">
+                  <option value="all">All Team Leaders</option>
+                  {teamLeaders.map(tl => (
+                    <option key={tl.id} value={tl.id}>{tl.name}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] md:text-[12px] font-bold text-slate-500 uppercase tracking-wider mb-2">Employee</label>
+                <select value={employeeId} onChange={e => setEmployeeId(e.target.value)} className="w-full border border-slate-200 rounded-xl px-4 py-2.5 text-sm font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 bg-slate-50/50 hover:bg-slate-50 transition">
+                  <option value="all">All Employees</option>
+                  {employees.map(emp => (
+                    <option key={emp.id} value={emp.id}>{emp.name}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          )}
 
           <div className="flex justify-end gap-3 mt-6 pt-5 border-t border-slate-100">
             <button onClick={handleResetFilters} className="px-5 py-2.5 text-sm font-bold text-slate-600 border border-slate-200 rounded-xl hover:bg-slate-50 transition shadow-sm">
@@ -718,8 +901,8 @@ export default function MyLeadsPage() {
           unreadLeadIds={unreadRemarkLeadIds}
           returnRoute={`/dashboard/leads/my-leads${typeof window !== "undefined" ? window.location.search : ""}`}
           emptyTitle="No leads found"
-          emptySubtitle={currentUserRole !== "" && currentUserRole !== "EMPLOYEE" ? "Create a new enquiry to get started." : "Leads assigned to you will appear here."}
-          showCreateButton={currentUserRole !== "" && currentUserRole !== "EMPLOYEE"}
+          emptySubtitle={!isEmployeeOrFreelance ? "Create a new enquiry to get started." : "Leads assigned to you will appear here."}
+          showCreateButton={!isEmployeeOrFreelance}
           createButtonHref="/dashboard/leads/new"
           currentPage={currentPage}
           totalPages={totalPages}

@@ -55,6 +55,7 @@ export default function DaySentenceBuilder({
   const [leisureText, setLeisureText] = useState(LEISURE_PRESETS[0]);
   const [sightLocationId, setSightLocationId] = useState(day.master_location_id || "");
   const [selectedPlaces, setSelectedPlaces] = useState<string[]>([]);
+  const [outputFormat, setOutputFormat] = useState<"paragraph" | "keypoints">("paragraph");
 
   const locations = useMemo(() => {
     const allLocs = masterEntries.filter((e) => e.kind === "LOCATION");
@@ -147,6 +148,16 @@ export default function DaySentenceBuilder({
     selectedPlaces,
   ]);
 
+  const previewOutput = useMemo(() => {
+    if (!previewSentence) return "";
+    if (outputFormat === "paragraph") return previewSentence;
+    const parts = previewSentence
+      .split(/\.\s+/)
+      .map((s) => s.trim().replace(/\.+$/, ""))
+      .filter(Boolean);
+    return parts.map((p) => `• ${p}.`).join("\n");
+  }, [previewSentence, outputFormat]);
+
   function togglePlace(placeName: string) {
     setSelectedPlaces((prev) =>
       prev.includes(placeName) ? prev.filter((item) => item !== placeName) : [...prev, placeName],
@@ -154,7 +165,7 @@ export default function DaySentenceBuilder({
   }
 
   function handleApply() {
-    if (!previewSentence) return;
+    if (!previewOutput) return;
     const updates: Partial<ItineraryDay> = {};
     if (vehicleName.trim()) {
       const matchedVehicle = vehicles.find((v) => v.name === vehicleName.trim());
@@ -166,7 +177,7 @@ export default function DaySentenceBuilder({
       updates.location = selectedLocation.name;
       updates.master_location_id = selectedLocation.id;
     }
-    onApplySentence(previewSentence, updates);
+    onApplySentence(previewOutput, updates);
   }
 
   const selectClass =
@@ -180,9 +191,9 @@ export default function DaySentenceBuilder({
         </span>
         {(
           [
-            { id: "arrival-leisure", label: "1. Arrival + Leisure" },
-            { id: "arrival-sightseeing", label: "2. Arrival + Sightseeing" },
-            { id: "excursion-drop", label: "3. Sightseeing / Departure Drop" },
+            { id: "arrival-sightseeing", label: "1. Arrival + Sightseeing" },
+            { id: "excursion-drop", label: "2. Sightseeing / Departure Drop" },
+            { id: "arrival-leisure", label: "3. Arrival + Leisure" },
           ] as const
         ).map((opt) => {
           const isActive = activeMode === opt.id;
@@ -349,9 +360,31 @@ export default function DaySentenceBuilder({
             </div>
           )}
 
-          <div className="rounded-md border border-slate-200 bg-slate-50 p-2.5 text-xs text-slate-700">
-            <span className="font-semibold text-slate-900">Sentence Preview: </span>
-            {previewSentence}
+          <div className="rounded-md border border-slate-200 bg-slate-50 p-2.5 text-xs text-slate-700 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-semibold text-slate-900">Sentence Preview:</span>
+              <div className="flex items-center gap-3">
+                <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-semibold text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={outputFormat === "paragraph"}
+                    onChange={() => setOutputFormat("paragraph")}
+                    className="h-3.5 w-3.5 rounded border-slate-300 text-[#6D28D9] focus:ring-[#6D28D9]"
+                  />
+                  Paragraph
+                </label>
+                <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-semibold text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={outputFormat === "keypoints"}
+                    onChange={() => setOutputFormat("keypoints")}
+                    className="h-3.5 w-3.5 rounded border-slate-300 text-[#6D28D9] focus:ring-[#6D28D9]"
+                  />
+                  Keypoints
+                </label>
+              </div>
+            </div>
+            <div className="whitespace-pre-line">{previewOutput}</div>
           </div>
 
           <div className="flex flex-wrap items-center justify-end gap-2">

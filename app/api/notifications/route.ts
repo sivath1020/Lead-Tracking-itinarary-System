@@ -33,19 +33,21 @@ export async function GET() {
           { team_leader_id: session.id as string }
         ],
         next_followup_date: {
-          gte: todayStart,
           lte: todayEnd,
         },
-        status: { notIn: ["CONVERTED", "LOST"] }
+        status: { notIn: ["CONVERTED", "LOST", "CANCELLED"] }
       },
       select: {
         id: true,
         lead_number: true,
+        customer_name: true,
+        next_followup_date: true,
         next_followup_time: true,
       }
     });
 
     const overdueLeads = leadsToFollowUp.filter(lead => {
+      if (lead.next_followup_date && lead.next_followup_date < todayStart) return true;
       if (!lead.next_followup_time) return true; // If no time specified, it's due today
       return kolkataTimeStr >= lead.next_followup_time;
     });
@@ -58,7 +60,7 @@ export async function GET() {
         external_task_id: `FOLLOWUP_${lead.id}_${todayStr}_${lead.next_followup_time || '00:00'}`,
         lead_id: lead.id,
         title: "Next Follow-up Due",
-        message: `Lead ${lead.lead_number}${lead.next_followup_time ? ` at ${lead.next_followup_time}` : ''}`,
+        message: `Lead ${lead.lead_number} — ${lead.customer_name}${lead.next_followup_time ? ` at ${lead.next_followup_time}` : ''}`,
         is_read: false
       }));
 

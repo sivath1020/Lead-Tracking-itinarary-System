@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Briefcase, Filter, Plus, Search, Users, X, XCircle } from "lucide-react";
+import { Briefcase, Clock, Filter, Plus, Search, Users, X, XCircle } from "lucide-react";
 import { ActiveLeadsIcon, ConvertedLeadsIcon, TotalLeadsIcon } from "@/app/components/LeadSummaryIcons";
 import LeadsTable from "@/app/components/LeadsTable";
 import { getLeadStatusLabel, getLeadStatusOptions } from "@/app/lib/leadStatus";
@@ -29,6 +29,9 @@ export default function AdminLeadsView({ mode = "all" }: AdminLeadsViewProps) {
   const [overallLeadsCount, setOverallLeadsCount] = useState<number>(0);
   const [activeLeadsCount, setActiveLeadsCount] = useState<number>(0);
   const [convertedLeadsCount, setConvertedLeadsCount] = useState<number>(0);
+  const [lostLeadsCount, setLostLeadsCount] = useState<number>(0);
+  const [followupLeadsCount, setFollowupLeadsCount] = useState<number>(0);
+  const [includeLost, setIncludeLost] = useState<boolean>(mode === "total");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const searchTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
@@ -139,9 +142,14 @@ export default function AdminLeadsView({ mode = "all" }: AdminLeadsViewProps) {
     if (!p.has("limit")) p.set("limit", "30");
     if (isLostMode) {
       p.set("onlyLost", "true");
-    } else if (mode === "active") {
+    } else if (mode === "active" && !p.get("status") && p.get("includeLost") !== "true") {
       p.set("activeOnly", "true");
-    } else if (mode === "all") {
+    } else if (
+      mode === "all" &&
+      p.get("includeLost") !== "true" &&
+      p.get("status") !== "LOST" &&
+      p.get("status") !== "Lost"
+    ) {
       p.set("excludeLost", "true");
     }
 
@@ -160,6 +168,12 @@ export default function AdminLeadsView({ mode = "all" }: AdminLeadsViewProps) {
           if (data.pagination.convertedCount !== undefined) {
             setConvertedLeadsCount(data.pagination.convertedCount);
           }
+          if (data.pagination.lostCount !== undefined) {
+            setLostLeadsCount(data.pagination.lostCount);
+          }
+          if (data.pagination.followupCount !== undefined) {
+            setFollowupLeadsCount(data.pagination.followupCount);
+          }
         } else if (Array.isArray(data)) {
           setLeads(data);
           setTotalLeadsCount(data.length);
@@ -167,7 +181,10 @@ export default function AdminLeadsView({ mode = "all" }: AdminLeadsViewProps) {
           setTotalPages(Math.ceil(data.length / 30) || 1);
           const conv = data.filter((l) => l.status === "CONVERTED" || l.status === "Converted").length;
           const lost = data.filter((l) => l.status === "LOST" || l.status === "Lost").length;
+          const fu = data.filter((l) => l.status === "FOLLOW_UP" || l.status === "Follow-up").length;
           setConvertedLeadsCount(conv);
+          setLostLeadsCount(lost);
+          setFollowupLeadsCount(fu);
           setActiveLeadsCount(Math.max(0, data.length - conv - lost));
         }
         setIsLoaded(true);
@@ -194,6 +211,8 @@ export default function AdminLeadsView({ mode = "all" }: AdminLeadsViewProps) {
     const mMonth = params.get("month") || "";
     const mYear = params.get("year") || "";
     const st = isLostMode ? "all" : params.get("status") || "all";
+    const incLost = params.get("includeLost") === "true" || mode === "total";
+    setIncludeLost(incLost);
     const bId = params.get("branchId") || "all";
     const tlId = params.get("teamLeaderId") || "all";
     const empId = params.get("employeeId") || "all";
@@ -301,6 +320,7 @@ export default function AdminLeadsView({ mode = "all" }: AdminLeadsViewProps) {
     customMonth?: string;
     customYear?: string;
     status?: string;
+    includeLost?: boolean;
     branchId?: string;
     teamLeaderId?: string;
     employeeId?: string;
@@ -315,6 +335,7 @@ export default function AdminLeadsView({ mode = "all" }: AdminLeadsViewProps) {
     const curCustomMonth = overrides?.customMonth !== undefined ? overrides.customMonth : customMonth;
     const curCustomYear = overrides?.customYear !== undefined ? overrides.customYear : customYear;
     const curStatus = isLostMode ? "all" : overrides?.status !== undefined ? overrides.status : status;
+    const curIncludeLost = overrides?.includeLost !== undefined ? overrides.includeLost : includeLost;
     const curBranchId = overrides?.branchId !== undefined ? overrides.branchId : branchId;
     const curTeamLeaderId = overrides?.teamLeaderId !== undefined ? overrides.teamLeaderId : teamLeaderId;
     const curEmployeeId = overrides?.employeeId !== undefined ? overrides.employeeId : employeeId;
@@ -353,6 +374,8 @@ export default function AdminLeadsView({ mode = "all" }: AdminLeadsViewProps) {
 
     if (curStatus !== "all") {
       params.append("status", curStatus);
+    } else if (curIncludeLost && mode === "all") {
+      params.set("includeLost", "true");
     }
 
     if (curBranchId !== "all") {
@@ -462,6 +485,7 @@ export default function AdminLeadsView({ mode = "all" }: AdminLeadsViewProps) {
     customMonth?: string;
     customYear?: string;
     status?: string;
+    includeLost?: boolean;
     branchId?: string;
     teamLeaderId?: string;
     employeeId?: string;
@@ -474,6 +498,7 @@ export default function AdminLeadsView({ mode = "all" }: AdminLeadsViewProps) {
     const curCustomMonth = overrides?.customMonth !== undefined ? overrides.customMonth : customMonth;
     const curCustomYear = overrides?.customYear !== undefined ? overrides.customYear : customYear;
     const curStatus = isLostMode ? "all" : overrides?.status !== undefined ? overrides.status : status;
+    const curIncludeLost = overrides?.includeLost !== undefined ? overrides.includeLost : includeLost;
     const curBranchId = overrides?.branchId !== undefined ? overrides.branchId : branchId;
     const curTeamLeaderId = overrides?.teamLeaderId !== undefined ? overrides.teamLeaderId : teamLeaderId;
     const curEmployeeId = overrides?.employeeId !== undefined ? overrides.employeeId : employeeId;
@@ -558,6 +583,7 @@ export default function AdminLeadsView({ mode = "all" }: AdminLeadsViewProps) {
     setCustomMonth("");
     setCustomYear("");
     setStatus("all");
+    setIncludeLost(mode === "total");
     setBranchId("all");
     setTeamLeaderId("all");
     setEmployeeId("all");
@@ -601,6 +627,7 @@ export default function AdminLeadsView({ mode = "all" }: AdminLeadsViewProps) {
       overrides.customYear = "";
     } else if (type === "status") {
       setStatus("all");
+    setIncludeLost(mode === "total");
       overrides.status = "all";
     } else if (type === "branch") {
       setBranchId("all");
@@ -624,11 +651,101 @@ export default function AdminLeadsView({ mode = "all" }: AdminLeadsViewProps) {
 
   const isAdminOrSubAdmin = currentUserRole === "ADMIN" || currentUserRole === "SUB_ADMIN";
 
+  const activeSummaryKey: "total" | "active" | "converted" | "lost" | "followup" | null =
+    isLostMode || status === "LOST" || status === "Lost"
+      ? "lost"
+      : status === "CONVERTED" || status === "Converted"
+      ? "converted"
+      : status === "FOLLOW_UP" || status === "Follow-up"
+      ? "followup"
+      : status === "ACTIVE" || (mode === "active" && status === "all" && !includeLost)
+      ? "active"
+      : includeLost || (mode === "total" && status === "all")
+      ? "total"
+      : null;
+
+  const handleSummaryCardClick = (cardKey: "total" | "active" | "converted" | "lost" | "followup") => {
+    const nextStatus =
+      cardKey === "total"
+        ? "all"
+        : cardKey === "active"
+        ? "ACTIVE"
+        : cardKey === "converted"
+        ? "CONVERTED"
+        : cardKey === "lost"
+        ? "LOST"
+        : "FOLLOW_UP";
+    const nextIncludeLost = cardKey === "total";
+
+    if (isLostMode && cardKey !== "lost") {
+      const params = buildFilterQuery({
+        page: 1,
+        status: nextStatus,
+        includeLost: nextIncludeLost,
+      });
+      if (nextIncludeLost) params.set("includeLost", "true");
+      router.push(`/dashboard/leads?${params.toString()}`);
+      return;
+    }
+
+    setStatus(nextStatus);
+    setIncludeLost(nextIncludeLost);
+    setCurrentPage(1);
+    executeApplyFilters({
+      status: nextStatus,
+      includeLost: nextIncludeLost,
+    });
+  };
+
   const useUsersLayout = !isLostMode && isAdminOrSubAdmin;
-  const leadSummary = [
-    { label: "Total Leads", href: "/dashboard/leads/total?page=1", count: overallLeadsCount, icon: TotalLeadsIcon, color: "text-[#081F3A]" },
-    { label: "Active Leads", href: "/dashboard/leads/active?page=1", count: activeLeadsCount, icon: ActiveLeadsIcon, color: "text-blue-700" },
-    { label: "Converted", href: "/dashboard/leads?status=CONVERTED", count: convertedLeadsCount, icon: ConvertedLeadsIcon, color: "text-emerald-700" },
+  const leadSummary: {
+    key: "total" | "active" | "converted" | "lost" | "followup";
+    label: string;
+    count: number;
+    icon: any;
+    color: string;
+    activeClass: string;
+  }[] = [
+    {
+      key: "total",
+      label: "Total Leads",
+      count: overallLeadsCount,
+      icon: TotalLeadsIcon,
+      color: "text-[#081F3A]",
+      activeClass: "bg-[#081F3A] text-white ring-2 ring-[#081F3A] [&>div]:text-white [&_p]:text-white",
+    },
+    {
+      key: "active",
+      label: "Active Leads",
+      count: activeLeadsCount,
+      icon: ActiveLeadsIcon,
+      color: "text-blue-700",
+      activeClass: "bg-blue-700 text-white ring-2 ring-blue-700 [&>div]:text-white [&_p]:text-white",
+    },
+    {
+      key: "converted",
+      label: "Converted",
+      count: convertedLeadsCount,
+      icon: ConvertedLeadsIcon,
+      color: "text-emerald-700",
+      activeClass: "bg-emerald-700 text-white ring-2 ring-emerald-700 [&>div]:text-white [&_p]:text-white",
+    },
+    {
+      key: "lost",
+      label: "Lost Leads",
+      count: lostLeadsCount,
+      icon: XCircle,
+      color: "text-red-600",
+      activeClass: "bg-red-600 text-white ring-2 ring-red-600 [&>div]:text-white [&_p]:text-white",
+    },
+    {
+      key: "followup",
+      label: "Follow-up",
+      count: followupLeadsCount,
+      icon: Clock,
+      color: "text-amber-600",
+      activeClass: "bg-amber-600 text-white ring-2 ring-amber-600 [&>div]:text-white [&_p]:text-white",
+    },
   ];
 
   return (
@@ -703,18 +820,32 @@ export default function AdminLeadsView({ mode = "all" }: AdminLeadsViewProps) {
                 </>
               ) : (
                 <>
-                  <Link href="/dashboard/leads/total?page=1" className="flex flex-col bg-white/90 border border-white/80 px-4 py-2 rounded-[10px] shadow-sm min-w-[110px] transition-colors hover:bg-blue-700 [&:hover_span]:text-white focus-visible:outline-2 focus-visible:outline-blue-700">
-                    <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-0.5"><span className="inline-flex items-center gap-1.5"><TotalLeadsIcon size={22} />Total Leads</span></span>
-                    <span className="text-[17px] md:text-[20px] font-[650] leading-snug text-[#081F3A] leading-none">{overallLeadsCount}</span>
-                  </Link>
-                  <Link href="/dashboard/leads/active?page=1" className="flex flex-col bg-white/90 border border-white/80 px-4 py-2 rounded-[10px] shadow-sm min-w-[110px] transition-colors hover:bg-blue-700 [&:hover_span]:text-white focus-visible:outline-2 focus-visible:outline-blue-700">
-                    <span className="text-[10px] font-bold text-blue-600 uppercase tracking-wider mb-0.5"><span className="inline-flex items-center gap-1.5"><ActiveLeadsIcon size={22} />Active Leads</span></span>
-                    <span className="text-[17px] md:text-[20px] font-[650] leading-snug text-blue-700 leading-none">{activeLeadsCount}</span>
-                  </Link>
-                  <Link href="/dashboard/leads?status=CONVERTED" className="flex flex-col bg-white/90 border border-white/80 px-4 py-2 rounded-[10px] shadow-sm min-w-[110px] transition-colors hover:bg-blue-700 [&:hover_span]:text-white focus-visible:outline-2 focus-visible:outline-blue-700">
-                    <span className="text-[10px] font-bold text-emerald-600 uppercase tracking-wider mb-0.5"><span className="inline-flex items-center gap-1.5"><ConvertedLeadsIcon size={22} />Converted</span></span>
-                    <span className="text-[17px] md:text-[20px] font-[650] leading-snug text-emerald-700 leading-none">{convertedLeadsCount}</span>
-                  </Link>
+                  {leadSummary.map(({ key, label, count, icon: Icon, color }) => {
+                    const isActive = activeSummaryKey === key;
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => handleSummaryCardClick(key)}
+                        aria-pressed={isActive}
+                        className={`flex flex-col px-4 py-2 rounded-[10px] shadow-sm min-w-[110px] text-left transition-colors focus-visible:outline-2 focus-visible:outline-blue-700 ${
+                          isActive
+                            ? "bg-blue-700 border border-blue-700 text-white [&_span]:text-white"
+                            : "bg-white/90 border border-white/80 hover:bg-blue-700 [&:hover_span]:text-white"
+                        }`}
+                      >
+                        <span className={`text-[10px] font-bold uppercase tracking-wider mb-0.5 ${isActive ? "text-white" : color}`}>
+                          <span className="inline-flex items-center gap-1.5">
+                            <Icon size={18} />
+                            {label}
+                          </span>
+                        </span>
+                        <span className={`text-[17px] md:text-[20px] font-[650] leading-snug leading-none tabular-nums ${isActive ? "text-white" : color}`}>
+                          {count}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </>
               )}
             </div>
@@ -740,18 +871,31 @@ export default function AdminLeadsView({ mode = "all" }: AdminLeadsViewProps) {
       <div className={useUsersLayout ? "px-4 sm:px-6 pt-6 max-w-[1600px] mx-auto space-y-6" : "mt-6 space-y-6"}>
         {useUsersLayout && (
           <>
-            <nav aria-label="Lead summary" className="grid grid-cols-1 gap-px border border-slate-200 bg-slate-200 sm:grid-cols-3">
-              {leadSummary.map(({ label, href, count, icon: Icon, color }) => (
-                <Link key={label} href={href} className="group flex min-w-0 items-center gap-2.5 bg-white px-3 py-3 text-left transition-colors hover:bg-blue-700 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-700 sm:px-4 [&:hover_p]:text-white">
-                  <div className={`shrink-0 grid place-items-center ${color}`}>
-                    <Icon size={30} />
-                  </div>
-                  <div>
-                    <p className="text-xs font-medium leading-tight text-slate-600">{label}</p>
-                    <p className="mt-1 text-xl font-semibold leading-none tabular-nums text-[#081F3A]">{count}</p>
-                  </div>
-                </Link>
-              ))}
+            <nav aria-label="Lead summary" className="grid grid-cols-2 gap-px border border-slate-200 bg-slate-200 sm:grid-cols-3 lg:grid-cols-5">
+              {leadSummary.map(({ key, label, count, icon: Icon, color, activeClass }) => {
+                const isActive = activeSummaryKey === key;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => handleSummaryCardClick(key)}
+                    aria-pressed={isActive}
+                    className={`group flex min-w-0 items-center gap-2.5 px-3 py-3 text-left transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-700 sm:px-4 ${
+                      isActive
+                        ? activeClass
+                        : "bg-white hover:bg-blue-700 [&:hover_p]:text-white [&:hover>div]:text-white"
+                    }`}
+                  >
+                    <div className={`shrink-0 grid place-items-center ${isActive ? "text-white" : color}`}>
+                      <Icon size={28} />
+                    </div>
+                    <div>
+                      <p className={`text-xs font-medium leading-tight ${isActive ? "text-white" : "text-slate-600"}`}>{label}</p>
+                      <p className={`mt-1 text-xl font-semibold leading-none tabular-nums ${isActive ? "text-white" : "text-[#081F3A]"}`}>{count}</p>
+                    </div>
+                  </button>
+                );
+              })}
             </nav>
 
             <div className="flex flex-col sm:flex-row gap-2 justify-between sm:items-center bg-white p-2 rounded-[14px] border border-slate-200 shadow-sm">

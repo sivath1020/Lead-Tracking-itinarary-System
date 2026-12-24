@@ -9,6 +9,7 @@ import {
   ChevronRight,
   ChevronDown,
   Printer,
+  Check,
   CheckCircle2,
   X,
   Sparkles,
@@ -16,7 +17,6 @@ import {
   CalendarDays,
   Users,
   Pencil,
-  Upload,
 } from "lucide-react";
 import { useToast } from "@/app/components/ToastProvider";
 import { GROUP_TYPES } from "@/app/lib/groupTypes";
@@ -39,6 +39,10 @@ import {
   calculateFleetTransportFare,
   calculateHotelSubtotal,
   getQuotationPricing,
+  getItineraryBankDetails,
+  getDayCruiseTotal,
+  COVER_TEXT_COLORS,
+  type CoverTextColor,
   getDayHotelSentence,
   getDayHotelStay,
   getDayHotelAllocations,
@@ -105,13 +109,22 @@ export default function ItineraryBuilder({
   const draftRestoredRef = useRef(false);
 
   useEffect(() => {
-    if (!stepBasePath || draftRestoredRef.current) return;
+    if (draftRestoredRef.current) return;
     draftRestoredRef.current = true;
     try {
-      const cached = sessionStorage.getItem(draftStorageKey);
+      const cached = localStorage.getItem(draftStorageKey);
       if (cached) {
         const parsed = JSON.parse(cached) as ItineraryFormState;
         void Promise.resolve().then(() => setForm(parsed));
+      }
+      if (!stepBasePath) {
+        const cachedStep = localStorage.getItem(`${draftStorageKey}_step`);
+        if (cachedStep) {
+          const stepNum = Number(cachedStep);
+          if (Number.isFinite(stepNum) && stepNum >= 1 && stepNum <= ITINERARY_STEPS.length) {
+            void Promise.resolve().then(() => setLocalStep(stepNum));
+          }
+        }
       }
     } catch {
       // ignore storage errors
@@ -119,19 +132,28 @@ export default function ItineraryBuilder({
   }, [draftStorageKey, stepBasePath]);
 
   useEffect(() => {
-    if (!stepBasePath || !draftRestoredRef.current) return;
+    if (!draftRestoredRef.current) return;
     const timer = window.setTimeout(() => {
       try {
         const serialized = JSON.stringify(form);
         if (serialized.length < 1_500_000) {
-          sessionStorage.setItem(draftStorageKey, serialized);
+          localStorage.setItem(draftStorageKey, serialized);
         }
       } catch {
         // ignore storage errors
       }
-    }, 1200);
+    }, 250);
     return () => window.clearTimeout(timer);
-  }, [form, draftStorageKey, stepBasePath]);
+  }, [form, draftStorageKey]);
+
+  useEffect(() => {
+    if (!draftRestoredRef.current || stepBasePath) return;
+    try {
+      localStorage.setItem(`${draftStorageKey}_step`, String(localStep));
+    } catch {
+      // ignore storage errors
+    }
+  }, [localStep, draftStorageKey, stepBasePath]);
 
   function goToStep(stepId: number) {
     const clamped = Math.min(ITINERARY_STEPS.length, Math.max(1, stepId));
@@ -263,6 +285,76 @@ export default function ItineraryBuilder({
     };
   }, [needsMaster, masterRetry]);
 
+  useEffect(() => {
+    if (!master?.entries?.length) return;
+    const entries = master.entries;
+    setForm((prev) => {
+      if (prev.pricing_details.currency !== "INR") return prev;
+      let changed = false;
+      const nextDays = prev.days.map((d) => {
+        let updated = d;
+        const hotelName = (d.hotel || "").trim().toLowerCase();
+        if (hotelName) {
+          const matchedHotel = entries.find(
+            (e) =>
+              e.kind === "HOTEL" &&
+              (e.name.trim().toLowerCase() === hotelName ||
+                hotelName.startsWith(e.name.trim().toLowerCase() + " (") ||
+                hotelName.includes(e.name.trim().toLowerCase())),
+          );
+          if (matchedHotel) {
+            const stay = getDayHotelStay(d);
+            if (!stay.nightly_rate || stay.nightly_rate === 0) {
+              const season = stay.season_type ?? "off-season";
+              const rate =
+                season === "seasonal"
+                  ? (matchedHotel.seasonalPrice ?? matchedHotel.offSeasonPrice ?? 0)
+                  : (matchedHotel.offSeasonPrice ?? matchedHotel.seasonalPrice ?? 0);
+              if (rate > 0) {
+                changed = true;
+                updated = {
+                  ...updated,
+                  hotel_stay: {
+                    ...stay,
+                    enabled: true,
+                    location: stay.location || matchedHotel.location?.name || d.location || "",
+                    hotel_category: stay.hotel_category || matchedHotel.hotelCategory || undefined,
+                    bed_sharing: stay.bed_sharing || matchedHotel.bedSharing || "2 Bed Sharing",
+                    nightly_rate: rate,
+                  },
+                };
+              }
+            }
+          }
+        }
+        const vehName = (updated.transport_note || "").trim().toLowerCase();
+        const matchedVeh = entries.find(
+          (e) =>
+            e.kind === "TRANSPORT" &&
+            (e.id === updated.master_vehicle_id ||
+              (vehName && e.name.trim().toLowerCase() === vehName)),
+        );
+        if (matchedVeh) {
+          const nextVehId = updated.master_vehicle_id || matchedVeh.id;
+          const nextVehRate =
+            updated.master_transport_rate !== undefined
+              ? updated.master_transport_rate
+              : (matchedVeh.offSeasonPrice ?? matchedVeh.seasonalPrice ?? undefined);
+          if (nextVehId !== updated.master_vehicle_id || nextVehRate !== updated.master_transport_rate) {
+            changed = true;
+            updated = {
+              ...updated,
+              master_vehicle_id: nextVehId,
+              master_transport_rate: nextVehRate,
+            };
+          }
+        }
+        return updated;
+      });
+      return changed ? { ...prev, days: nextDays } : prev;
+    });
+  }, [master]);
+
   const dayTransportRates = form.days.map(getDayMasterTransportRate).filter((rate): rate is number => rate !== undefined);
   const dayTransportTotal = dayTransportRates.reduce((total, rate) => total + rate, 0);
   const linkedCustomer = Boolean(form.lead_id);
@@ -357,9 +449,65 @@ export default function ItineraryBuilder({
       },
       transport_details: {
         ...prev.transport_details,
-        pickup_location: prev.transport_details.pickup_location || found.departure_city || "",
-        dropoff_location: prev.transport_details.dropoff_location || dest,
+        pickup_location: prev.transport_details.pickup_location || found.pickup_location || found.departure_city || "",
+        dropoff_location: prev.transport_details.dropoff_location || found.drop_location || dest,
+        vehicle_type: prev.transport_details.vehicle_type || found.vehicle_preference || "",
       },
+      days: prev.days.map((d) => {
+        const leadVehicleName = found.vehicle_preference?.trim() || "";
+        const matchedVeh = leadVehicleName
+          ? (master?.entries ?? []).find(
+              (e) =>
+                e.kind === "TRANSPORT" &&
+                e.name.trim().toLowerCase() === leadVehicleName.toLowerCase(),
+            )
+          : undefined;
+        const leadHotelName = found.hotel_preference?.trim() || "";
+        const matchedHot = leadHotelName
+          ? (master?.entries ?? []).find(
+              (e) =>
+                e.kind === "HOTEL" &&
+                (e.name.trim().toLowerCase() === leadHotelName.toLowerCase() ||
+                  leadHotelName.toLowerCase().startsWith(e.name.trim().toLowerCase() + " (")),
+            )
+          : undefined;
+        const seasonType =
+          found.season_type === "off-season" || found.season_type === "seasonal"
+            ? found.season_type
+            : "off-season";
+        const hotelRate =
+          matchedHot && prev.pricing_details.currency === "INR"
+            ? seasonType === "seasonal"
+              ? (matchedHot.seasonalPrice ?? matchedHot.offSeasonPrice ?? 0)
+              : (matchedHot.offSeasonPrice ?? matchedHot.seasonalPrice ?? 0)
+            : 0;
+        const vehRate =
+          matchedVeh && prev.pricing_details.currency === "INR"
+            ? (matchedVeh.offSeasonPrice ?? matchedVeh.seasonalPrice ?? undefined)
+            : undefined;
+        return {
+          ...d,
+          hotel: d.hotel || leadHotelName,
+          hotel_stay:
+            d.hotel_stay ??
+            (leadHotelName || found.hotel_category
+              ? {
+                  enabled: Boolean(leadHotelName),
+                  location: matchedHot?.location?.name || dest,
+                  hotel_category: found.hotel_category || matchedHot?.hotelCategory || undefined,
+                  season_type: seasonType,
+                  bed_sharing: matchedHot?.bedSharing || "2 Bed Sharing",
+                  room_type: matchedHot?.bedSharing || "2 Bed Sharing",
+                  rooms: 1,
+                  nights: 1,
+                  nightly_rate: hotelRate,
+                }
+              : undefined),
+          master_vehicle_id: d.master_vehicle_id || matchedVeh?.id,
+          master_transport_rate: d.master_transport_rate ?? vehRate,
+          transport_note: d.transport_note || leadVehicleName,
+        };
+      }),
     }));
   }
 
@@ -373,18 +521,44 @@ export default function ItineraryBuilder({
   function addDay() {
     if (form.days.length >= 60) return;
     const newIndex = form.days.length;
-    setForm((prev) => ({
-      ...prev,
-      days: [
-        ...prev.days,
-        {
-          title: `Day ${newIndex + 1}: Sightseeing & Leisure`,
-          notes: "",
-          hotel: "",
-          transport_note: "",
-        },
-      ],
-    }));
+    setForm((prev) => {
+      const templateDay = prev.days[0];
+      const defaultHotel = selectedLead?.hotel_preference || templateDay?.hotel || "";
+      const defaultVehicle = selectedLead?.vehicle_preference || templateDay?.transport_note || "";
+      const defaultHotelStay = templateDay?.hotel_stay
+        ? { ...templateDay.hotel_stay }
+        : selectedLead?.hotel_preference || selectedLead?.hotel_category
+        ? {
+            enabled: Boolean(selectedLead?.hotel_preference),
+            location: prev.destination || "",
+            hotel_category: selectedLead?.hotel_category || undefined,
+            season_type:
+              selectedLead?.season_type === "off-season" || selectedLead?.season_type === "seasonal"
+                ? (selectedLead.season_type as "seasonal" | "off-season")
+                : undefined,
+            bed_sharing: "2 Bed Sharing",
+            room_type: "2 Bed Sharing",
+            rooms: 1,
+            nights: 1,
+            nightly_rate: 0,
+          }
+        : undefined;
+      return {
+        ...prev,
+        days: [
+          ...prev.days,
+          {
+            title: "Sightseeing & Leisure",
+            notes: "",
+            hotel: defaultHotel,
+            hotel_stay: defaultHotelStay,
+            master_vehicle_id: templateDay?.master_vehicle_id,
+            master_transport_rate: templateDay?.master_transport_rate,
+            transport_note: defaultVehicle,
+          },
+        ],
+      };
+    });
     setExpandedDays((prev) => (prev.includes(newIndex) ? prev : [...prev, newIndex]));
   }
 
@@ -410,15 +584,39 @@ export default function ItineraryBuilder({
     const count = Math.min(60, Math.max(1, Number(form.trip_details.days_count) || 1));
     setForm((prev) => {
       const current = [...prev.days];
+      const templateDay = current[0];
+      const defaultHotel = selectedLead?.hotel_preference || templateDay?.hotel || "";
+      const defaultVehicle = selectedLead?.vehicle_preference || templateDay?.transport_note || "";
       while (current.length < count) {
+        const defaultHotelStay = templateDay?.hotel_stay
+          ? { ...templateDay.hotel_stay }
+          : selectedLead?.hotel_preference || selectedLead?.hotel_category
+          ? {
+              enabled: Boolean(selectedLead?.hotel_preference),
+              location: prev.destination || "",
+              hotel_category: selectedLead?.hotel_category || undefined,
+              season_type:
+                selectedLead?.season_type === "off-season" || selectedLead?.season_type === "seasonal"
+                  ? (selectedLead.season_type as "seasonal" | "off-season")
+                  : undefined,
+              bed_sharing: "2 Bed Sharing",
+              room_type: "2 Bed Sharing",
+              rooms: 1,
+              nights: 1,
+              nightly_rate: 0,
+            }
+          : undefined;
         current.push({
           title:
             current.length === count - 1
               ? `Departure from ${prev.destination || "Destination"}`
-              : `Day ${current.length + 1}: Local Sightseeing`,
+              : "Local Sightseeing",
           notes: "",
-          hotel: "",
-          transport_note: "",
+          hotel: defaultHotel,
+          hotel_stay: defaultHotelStay,
+          master_vehicle_id: templateDay?.master_vehicle_id,
+          master_transport_rate: templateDay?.master_transport_rate,
+          transport_note: defaultVehicle,
         });
       }
       return { ...prev, days: current.slice(0, count) };
@@ -486,7 +684,8 @@ export default function ItineraryBuilder({
 
       if (typeof window !== "undefined") {
         try {
-          sessionStorage.removeItem(draftStorageKey);
+          localStorage.removeItem(draftStorageKey);
+          localStorage.removeItem(`${draftStorageKey}_step`);
         } catch {
           // ignore
         }
@@ -1106,7 +1305,7 @@ export default function ItineraryBuilder({
                             Day {idx + 1}
                           </span>
                           <span className="truncate text-sm font-bold text-[#081F3A] py-3">
-                            {day.title || "Click to add day plan"}
+                            {(day.title || "").replace(/^day\s*\d+\s*[:\-–—.]?\s*/i, "").trim() || "Click to add day plan"}
                           </span>
                           {day.location && (
                             <span className="hidden sm:inline-flex shrink-0 items-center rounded-full bg-sky-50 px-2.5 py-0.5 text-[11px] font-semibold text-sky-700 border border-sky-200/70">
@@ -1153,17 +1352,30 @@ export default function ItineraryBuilder({
                             ? destSubLocations
                             : [matchedDestParent]
                           : allMasterLocations;
-                        const matchedLoc = allMasterLocations.find(
-                          (l) =>
-                            (day.master_location_id && l.id === day.master_location_id) ||
-                            (day.location && l.name.trim().toLowerCase() === day.location.trim().toLowerCase())
-                        );
+                        const selectedLocs = (() => {
+                          const ids = Array.isArray(day.master_location_ids) && day.master_location_ids.length > 0
+                            ? day.master_location_ids
+                            : day.master_location_id
+                            ? [day.master_location_id]
+                            : [];
+                          const byId = allMasterLocations.filter((l) => ids.includes(l.id));
+                          if (byId.length > 0) return byId;
+                          if (day.location) {
+                            const parts = day.location.split(/\s*(?:&|,|→|\/|\+)\s*/).map((s) => s.trim().toLowerCase()).filter(Boolean);
+                            const byName = allMasterLocations.filter((l) => parts.includes(l.name.trim().toLowerCase()));
+                            if (byName.length > 0) return byName;
+                          }
+                          return [];
+                        })();
+                        const matchedLoc = selectedLocs[0];
+                        const selectedLocIdsSet = new Set(selectedLocs.map((l) => l.id));
+                        const selectedLocNamesSet = new Set(selectedLocs.map((l) => l.name.trim().toLowerCase()));
                         const locationSightseeing = (master?.entries ?? []).filter(
                           (e) =>
                             e.kind === "SIGHTSEEING" &&
-                            matchedLoc &&
-                            (e.locationId === matchedLoc.id ||
-                              e.location?.name?.trim().toLowerCase() === matchedLoc.name.trim().toLowerCase())
+                            selectedLocs.length > 0 &&
+                            ((e.locationId && selectedLocIdsSet.has(e.locationId)) ||
+                              (e.location?.name && selectedLocNamesSet.has(e.location.name.trim().toLowerCase())))
                         );
                         const destLocationIds = matchedDestParent
                           ? new Set([matchedDestParent.id, ...destSubLocations.map((s) => s.id)])
@@ -1171,16 +1383,16 @@ export default function ItineraryBuilder({
                         const locationHotels = (master?.entries ?? []).filter(
                           (e) =>
                             e.kind === "HOTEL" &&
-                            (matchedLoc
-                              ? e.locationId === matchedLoc.id ||
-                              e.location?.name?.trim().toLowerCase() === matchedLoc.name.trim().toLowerCase()
+                            (selectedLocs.length > 0
+                              ? (e.locationId && selectedLocIdsSet.has(e.locationId)) ||
+                                (e.location?.name && selectedLocNamesSet.has(e.location.name.trim().toLowerCase()))
                               : !destLocationIds || (e.locationId ? destLocationIds.has(e.locationId) : false))
                         );
 
                         return (
                           <div className="border-t border-slate-200 bg-white p-4">
                             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                              <div className="md:col-span-3">
+                              <div className="md:col-span-3 space-y-2">
                                 <label className={labelClass}>Day Title</label>
                                 <input
                                   type="text"
@@ -1189,6 +1401,36 @@ export default function ItineraryBuilder({
                                   placeholder={`Day ${idx + 1} Title`}
                                   className={inputClass}
                                 />
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  {(["Arrival", "Leisure", "Sightseeing", "Stay", "Departure"] as const).map((tag) => {
+                                    const currentTags = day.title
+                                      .split(/\s*\+\s*/)
+                                      .map((t) => t.trim())
+                                      .filter(Boolean);
+                                    const isSelected = currentTags.some(
+                                      (t) => t.toLowerCase() === tag.toLowerCase(),
+                                    );
+                                    return (
+                                      <button
+                                        key={tag}
+                                        type="button"
+                                        onClick={() => {
+                                          const nextTags = isSelected
+                                            ? currentTags.filter((t) => t.toLowerCase() !== tag.toLowerCase())
+                                            : [...currentTags, tag];
+                                          updateDay(idx, { title: nextTags.join(" + ") });
+                                        }}
+                                        className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold transition ${
+                                          isSelected
+                                            ? "border-[#6D28D9] bg-[#6D28D9] text-white"
+                                            : "border-slate-200 bg-slate-50 text-slate-700 hover:border-violet-300 hover:bg-violet-50 hover:text-[#6D28D9]"
+                                        }`}
+                                      >
+                                        <Plus size={11} /> {tag}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
                               </div>
 
                               <DaySentenceBuilder
@@ -1233,85 +1475,94 @@ export default function ItineraryBuilder({
                                     Location &amp; Sightseeing
                                   </span>
                                   <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-sky-800 border border-sky-200/80 shadow-2xs">
-                                    {matchedLoc?.name || day.location || "Select location"}
+                                    {selectedLocs.length > 0 ? selectedLocs.map((l) => l.name).join(" & ") : day.location || "Select location"}
                                   </span>
                                 </button>
                                 {expandedLocationDays.includes(idx) && (
                                   <div className="border-t border-sky-200/60 p-3.5 space-y-3 bg-white/60 rounded-b-xl">
-                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                                      <div>
-                                        <label className={labelClass} htmlFor={dayFieldId + "-loc-select-" + idx}>
-                                          Select Location (Master Data)
-                                        </label>
-                                        <select
-                                          id={dayFieldId + "-loc-select-" + idx}
-                                          value={matchedLoc?.id ?? ""}
-                                          onChange={(e) => {
-                                            const locId = e.target.value;
-                                            const loc = masterLocations.find((l) => l.id === locId);
-                                            if (!loc) {
-                                              updateDay(idx, { master_location_id: undefined });
-                                              return;
-                                            }
-                                            const currentHotelMatches = (master?.entries ?? []).some(
-                                              (h) =>
-                                                h.kind === "HOTEL" &&
-                                                h.name === day.hotel &&
-                                                (h.locationId === loc.id ||
-                                                  h.location?.name?.toLowerCase() === loc.name.toLowerCase())
-                                            );
-                                            updateDay(idx, {
-                                              location: loc.name,
-                                              master_location_id: loc.id,
-                                              ...(day.hotel && !currentHotelMatches
-                                                ? {
-                                                  hotel: "",
-                                                  hotel_stay: {
-                                                    ...getDayHotelStay(day),
-                                                    enabled: false,
-                                                    location: loc.name,
-                                                    nightly_rate: 0,
-                                                  },
-                                                }
-                                                : {}),
-                                            });
-                                          }}
-                                          className={inputClass}
-                                        >
-                                          <option value="">Choose location (or enter manually)</option>
-                                          {masterLocations.map((loc) => (
-                                            <option key={loc.id} value={loc.id}>
+                                    <div className="space-y-1.5">
+                                      <p className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                                        Select Locations for Day {idx + 1} (can select multiple)
+                                      </p>
+                                      <div className="flex flex-wrap gap-1.5">
+                                        {masterLocations.map((loc) => {
+                                          const isSelected = selectedLocIdsSet.has(loc.id);
+                                          return (
+                                            <button
+                                              key={loc.id}
+                                              type="button"
+                                              onClick={() => {
+                                                const nextLocs = isSelected
+                                                  ? selectedLocs.filter((l) => l.id !== loc.id)
+                                                  : [...selectedLocs, loc];
+                                                updateDay(idx, {
+                                                  location: nextLocs.map((l) => l.name).join(" & "),
+                                                  master_location_id: nextLocs[0]?.id,
+                                                  master_location_ids: nextLocs.map((l) => l.id),
+                                                });
+                                              }}
+                                              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold transition ${
+                                                isSelected
+                                                  ? "border-sky-600 bg-sky-600 text-white shadow-2xs"
+                                                  : "border-slate-200 bg-white text-slate-700 hover:bg-sky-50 hover:border-sky-300"
+                                              }`}
+                                            >
+                                              {isSelected ? <Check size={12} /> : <Plus size={12} />}
                                               {loc.name}
-                                            </option>
-                                          ))}
-                                        </select>
-                                      </div>
-
-                                      <div>
-                                        <label className={labelClass} htmlFor={dayFieldId + "-loc-manual-" + idx}>
-                                          Location Name (Manual Override)
-                                        </label>
-                                        <input
-                                          id={dayFieldId + "-loc-manual-" + idx}
-                                          type="text"
-                                          value={day.location ?? ""}
-                                          onChange={(e) =>
-                                            updateDay(idx, {
-                                              location: e.target.value,
-                                              master_location_id: undefined,
-                                            })
-                                          }
-                                          placeholder="e.g. Munnar, Goa, Ooty"
-                                          className={inputClass}
-                                        />
+                                            </button>
+                                          );
+                                        })}
                                       </div>
                                     </div>
 
-                                    {matchedLoc && (
-                                      <div className="space-y-1.5">
-                                        <p className="text-xs font-semibold text-slate-700">
-                                          Tourist Places / Sightseeing in {matchedLoc.name} (click to add / remove):
-                                        </p>
+                                    {selectedLocs.length > 0 && (
+                                      <div className="space-y-2">
+                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                          <p className="text-xs font-semibold text-slate-700">
+                                            Tourist Places / Sightseeing in {selectedLocs.map((l) => l.name).join(" & ")} (click to add / remove):
+                                          </p>
+                                          <div className="flex items-center gap-3 rounded-lg border border-slate-200 bg-white px-2.5 py-1">
+                                            <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-semibold text-slate-700">
+                                              <input
+                                                type="checkbox"
+                                                checked={(day.sightseeing_format ?? "keypoints") === "keypoints"}
+                                                onChange={() => {
+                                                  const nextLines = day.notes
+                                                    .split(/\r?\n|(?<=[.!?])\s+(?=[A-Z0-9•*-])/)
+                                                    .map((line) => line.replace(/^[•*-]\s+/, "").trim())
+                                                    .filter(Boolean)
+                                                    .map((line) => `• ${line}`)
+                                                    .join("\n");
+                                                  updateDay(idx, {
+                                                    sightseeing_format: "keypoints",
+                                                    notes: nextLines,
+                                                  });
+                                                }}
+                                                className="h-3.5 w-3.5 rounded border-slate-300 text-[#6D28D9] focus:ring-[#6D28D9]"
+                                              />
+                                              Keypoints
+                                            </label>
+                                            <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-semibold text-slate-700">
+                                              <input
+                                                type="checkbox"
+                                                checked={day.sightseeing_format === "paragraph"}
+                                                onChange={() => {
+                                                  const cleaned = day.notes
+                                                    .split(/\r?\n/)
+                                                    .map((line) => line.replace(/^[•*-]\s+/, "").trim())
+                                                    .filter(Boolean)
+                                                    .join(" ");
+                                                  updateDay(idx, {
+                                                    sightseeing_format: "paragraph",
+                                                    notes: cleaned,
+                                                  });
+                                                }}
+                                                className="h-3.5 w-3.5 rounded border-slate-300 text-[#6D28D9] focus:ring-[#6D28D9]"
+                                              />
+                                              Paragraph
+                                            </label>
+                                          </div>
+                                        </div>
                                         {locationSightseeing.length > 0 ? (
                                           <div className="flex flex-wrap gap-1.5">
                                             {locationSightseeing.map((place) => {
@@ -1327,9 +1578,25 @@ export default function ItineraryBuilder({
                                                   type="button"
                                                   onClick={() => {
                                                     if (!alreadyAdded) {
-                                                      updateDay(idx, {
-                                                        notes: appendDayActivities(day.notes, [text]),
-                                                      });
+                                                      if (day.sightseeing_format === "paragraph") {
+                                                        const trimmed = day.notes.trim();
+                                                        updateDay(idx, {
+                                                          notes: trimmed ? `${trimmed} ${text}` : text,
+                                                        });
+                                                      } else {
+                                                        updateDay(idx, {
+                                                          notes: appendDayActivities(day.notes, [`• ${text}`]),
+                                                        });
+                                                      }
+                                                      return;
+                                                    }
+                                                    if (day.sightseeing_format === "paragraph") {
+                                                      const escapedText = text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+                                                      const nextNotes = day.notes
+                                                        .replace(new RegExp(`\\s*${escapedText}\\s*`, "gi"), " ")
+                                                        .replace(/[ \t]{2,}/g, " ")
+                                                        .trim();
+                                                      updateDay(idx, { notes: nextNotes });
                                                       return;
                                                     }
                                                     const textLines = new Set(
@@ -1412,11 +1679,12 @@ export default function ItineraryBuilder({
 
                               {/* 2. Hotel & Stay section (click to open) */}
                               {(() => {
+                                const isLastDay = form.days.length > 1 && idx === form.days.length - 1;
                                 const stay = getDayHotelStay(day);
                                 const seasonType = stay.season_type ?? "off-season";
                                 const selectedCategory = stay.hotel_category ?? "";
                                 const matchedHotel = locationHotels.find((h) => h.name === day.hotel) ?? null;
-                                const dayHotelTotal = calculateHotelSubtotal(stay);
+                                const dayHotelTotal = isLastDay ? 0 : calculateHotelSubtotal(stay);
                                 const isHotelOpen = expandedHotelDays.includes(idx);
 
                                 return (
@@ -1437,22 +1705,55 @@ export default function ItineraryBuilder({
                                           className={`text-emerald-600 transition-transform ${isHotelOpen ? "rotate-180" : "-rotate-90"
                                             }`}
                                         />
-                                        Hotel &amp; Stay {matchedLoc ? `(${matchedLoc.name})` : ""}
+                                        {isLastDay
+                                          ? "Meals Included (Check-out Day)"
+                                          : `Hotel & Stay ${matchedLoc ? `(${matchedLoc.name})` : ""}`}
                                       </span>
                                       <span className="flex items-center gap-2">
-                                        {day.hotel && (
-                                          <span className="text-xs font-medium text-emerald-900">{day.hotel}</span>
-                                        )}
-                                        {stay.enabled && dayHotelTotal > 0 && (
-                                          <span className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-[11px] font-bold text-white shadow-2xs">
-                                            Hotel Total: {formatMasterPrice(dayHotelTotal)}
-                                          </span>
+                                        {isLastDay ? (
+                                          day.meal_plan && (
+                                            <span className="text-xs font-medium text-emerald-900">{day.meal_plan}</span>
+                                          )
+                                        ) : (
+                                          <>
+                                            {day.hotel && (
+                                              <span className="text-xs font-medium text-emerald-900">{day.hotel}</span>
+                                            )}
+                                            {stay.enabled && dayHotelTotal > 0 && (
+                                              <span className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-[11px] font-bold text-white shadow-2xs">
+                                                One Day Cost: {formatMasterPrice(dayHotelTotal)}
+                                              </span>
+                                            )}
+                                          </>
                                         )}
                                       </span>
                                     </button>
 
                                     {isHotelOpen && (
                                       <div className="border-t border-emerald-200/60 p-3.5 space-y-3 bg-white/60 rounded-b-xl">
+                                        {isLastDay ? (
+                                          <div className="max-w-sm">
+                                            <label className={labelClass} htmlFor={dayFieldId + "-meal-plan-" + idx}>
+                                              Meals Included
+                                            </label>
+                                            <select
+                                              id={dayFieldId + "-meal-plan-" + idx}
+                                              value={day.meal_plan ?? ""}
+                                              onChange={(e) => updateDay(idx, { meal_plan: e.target.value })}
+                                              className={inputClass}
+                                            >
+                                              <option value="">Select a meal plan</option>
+                                              {day.meal_plan && !DAY_MEAL_PLANS.some((plan) => plan === day.meal_plan) && (
+                                                <option value={day.meal_plan}>{day.meal_plan}</option>
+                                              )}
+                                              {DAY_MEAL_PLANS.map((plan) => (
+                                                <option key={plan} value={plan}>
+                                                  {plan}
+                                                </option>
+                                              ))}
+                                            </select>
+                                          </div>
+                                        ) : (
                                         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                                           {/* 1. Hotel / Hostel Name */}
                                           <div>
@@ -1617,6 +1918,30 @@ export default function ItineraryBuilder({
                                             />
                                           </div>
 
+                                          <div>
+                                            <label className={labelClass} htmlFor={dayFieldId + "-nightly-rate-" + idx}>
+                                              One Day Room Rate (₹)
+                                            </label>
+                                            <input
+                                              id={dayFieldId + "-nightly-rate-" + idx}
+                                              type="number"
+                                              min={0}
+                                              step="0.01"
+                                              value={stay.nightly_rate || ""}
+                                              placeholder="Enter 1-day room rate"
+                                              onChange={(e) =>
+                                                updateDay(idx, {
+                                                  hotel_stay: {
+                                                    ...stay,
+                                                    enabled: stay.enabled || Boolean(day.hotel?.trim()),
+                                                    nightly_rate: Math.max(0, Number(e.target.value) || 0),
+                                                  },
+                                                })
+                                              }
+                                              className={inputClass}
+                                            />
+                                          </div>
+
                                           {/* 5. Bed Sharing & Rooms (supports + Add for mixed 2 Bed + 3 Bed sharing) */}
                                           {(() => {
                                             const allocations = getDayHotelAllocations(stay);
@@ -1659,7 +1984,7 @@ export default function ItineraryBuilder({
                                                     }}
                                                     className="inline-flex items-center gap-1 rounded-md bg-sky-600 px-2.5 py-1 text-xs font-semibold text-white transition hover:bg-sky-700"
                                                   >
-                                                    <Plus size={13} /> Add Bed Sharing
+                                                    <Plus size={13} /> Add Room Sharing
                                                   </button>
                                                 </div>
 
@@ -1765,6 +2090,7 @@ export default function ItineraryBuilder({
                                             );
                                           })()}
                                         </div>
+                                        )}
                                       </div>
                                     )}
                                   </div>
@@ -1792,11 +2118,24 @@ export default function ItineraryBuilder({
                                     Trip Transport &amp; Costing
                                   </span>
                                   <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 border border-amber-200/80 shadow-2xs">
-                                    {day.transport_note || (getDayMasterTransportRate(day) !== undefined ? formatMasterPrice(getDayMasterTransportRate(day)!) : "Add transport")}
+                                    {day.transport_note && getDayMasterTransportRate(day) !== undefined
+                                      ? `${day.transport_note} · ${formatMasterPrice(getDayMasterTransportRate(day)!)}/day`
+                                      : day.transport_note ||
+                                        (getDayMasterTransportRate(day) !== undefined
+                                          ? `${formatMasterPrice(getDayMasterTransportRate(day)!)}/day`
+                                          : "Add transport")}
                                   </span>
                                 </button>
                                 {expandedDayTransportDays.includes(idx) && (() => {
                                   const dayVehicles = (master?.entries ?? []).filter((e) => e.kind === "TRANSPORT");
+                                  const matchedDayVehicle =
+                                    dayVehicles.find((v) => v.id === day.master_vehicle_id) ??
+                                    dayVehicles.find(
+                                      (v) =>
+                                        day.transport_note &&
+                                        v.name.trim().toLowerCase() === day.transport_note.trim().toLowerCase(),
+                                    ) ??
+                                    null;
                                   return (
                                     <div className="border-t border-amber-200/60 p-3.5 grid grid-cols-1 md:grid-cols-3 gap-3 bg-white/60 rounded-b-xl">
                                       <div>
@@ -1805,7 +2144,7 @@ export default function ItineraryBuilder({
                                         </label>
                                         <select
                                           id={dayFieldId + "-vehicle-" + idx}
-                                          value={day.master_vehicle_id ?? ""}
+                                          value={matchedDayVehicle?.id ?? ""}
                                           onChange={(event) => {
                                             const vehicleId = event.target.value;
                                             const selectedVehicle = dayVehicles.find((v) => v.id === vehicleId);
@@ -1834,7 +2173,7 @@ export default function ItineraryBuilder({
                                       </div>
                                       <div>
                                         <label className={labelClass} htmlFor={dayFieldId + "-transport-rate-" + idx}>
-                                          Day Transport Rate (₹)
+                                          One Day Transport Cost (₹)
                                         </label>
                                         <input
                                           id={dayFieldId + "-transport-rate-" + idx}
@@ -1842,7 +2181,7 @@ export default function ItineraryBuilder({
                                           min={0}
                                           step="0.01"
                                           value={getDayMasterTransportRate(day) ?? ""}
-                                          placeholder="Enter day transport rate"
+                                          placeholder="Enter 1-day transport cost"
                                           className={inputClass}
                                           onChange={(event) =>
                                             updateDay(idx, {
@@ -2446,8 +2785,377 @@ export default function ItineraryBuilder({
                                   );
                                 })()}
                               </div>
+                              <details className="group md:col-span-3 rounded-xl border border-violet-200/80 border-l-4 border-l-violet-500 bg-violet-50/25 p-3.5 shadow-2xs">
+                                <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2 select-none">
+                                  <span className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-violet-950">
+                                    Activities
+                                    <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[11px] font-semibold text-violet-800">
+                                      {(day.activities ?? []).length + (day.cruise && day.cruise.type !== "NO_CRUISE" ? 1 : 0)}
+                                    </span>
+                                    <ChevronDown size={15} className="text-violet-500 transition-transform group-open:rotate-180" />
+                                  </span>
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.preventDefault();
+                                        const detailsEl = e.currentTarget.closest("details");
+                                        if (detailsEl) detailsEl.open = true;
+                                        if (!day.cruise) {
+                                          updateDay(idx, {
+                                            cruise: {
+                                              type: "DINNER_CRUISE",
+                                              adult_price: 1000,
+                                              adults_count: Math.max(0, form.trip_details.adults || 0),
+                                              child_price: 800,
+                                              children_count: Math.max(0, form.trip_details.children || 0),
+                                            },
+                                          });
+                                        }
+                                      }}
+                                      className="inline-flex items-center gap-1 rounded-lg border border-sky-300 bg-sky-50 px-2.5 py-1.5 text-xs font-semibold text-sky-800 transition hover:bg-sky-100"
+                                    >
+                                      <Plus size={13} /> Add Cruise
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.preventDefault();
+                                        const detailsEl = e.currentTarget.closest("details");
+                                        if (detailsEl) detailsEl.open = true;
+                                        updateDay(idx, {
+                                          activities: [
+                                            ...(day.activities ?? []),
+                                            {
+                                              name: "",
+                                              adult_price: 0,
+                                              adults_count: Math.max(0, form.trip_details.adults || 0),
+                                              child_price: 0,
+                                              children_count: Math.max(0, form.trip_details.children || 0),
+                                            },
+                                          ],
+                                        });
+                                      }}
+                                      className="inline-flex items-center gap-1 rounded-lg bg-[#6D28D9] px-2.5 py-1.5 text-xs font-semibold text-white transition hover:bg-violet-800"
+                                    >
+                                      <Plus size={13} /> Add Activity
+                                    </button>
+                                  </div>
+                                </summary>
+
+                                <div className="mt-3 space-y-2">
+                                {day.cruise && (
+                                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end rounded-lg border border-sky-200 bg-sky-50/50 p-2.5">
+                                    <div className="sm:col-span-5">
+                                      <label className={labelClass} htmlFor={`${dayFieldId}-cruise-type-${idx}`}>
+                                        Cruise Option
+                                      </label>
+                                      <select
+                                        id={`${dayFieldId}-cruise-type-${idx}`}
+                                        value={day.cruise.type === "SUNSET_CRUISE" ? "SUNSET_CRUISE" : "DINNER_CRUISE"}
+                                        onChange={(e) => {
+                                          const nextType = e.target.value as "DINNER_CRUISE" | "SUNSET_CRUISE";
+                                          const defaultAdult = nextType === "SUNSET_CRUISE" ? 500 : 1000;
+                                          const defaultChild = nextType === "SUNSET_CRUISE" ? 400 : 800;
+                                          updateDay(idx, {
+                                            cruise: {
+                                              ...day.cruise,
+                                              type: nextType,
+                                              adult_price: defaultAdult,
+                                              child_price: defaultChild,
+                                            },
+                                          });
+                                        }}
+                                        className={inputClass}
+                                      >
+                                        <option value="DINNER_CRUISE">Dinner Cruise</option>
+                                        <option value="SUNSET_CRUISE">Sunset Cruise</option>
+                                      </select>
+                                    </div>
+                                    <div className="sm:col-span-3">
+                                      <label className={labelClass} htmlFor={`${dayFieldId}-cruise-adult-${idx}`}>
+                                        Adult Price ({form.pricing_details.currency})
+                                      </label>
+                                      <div className="flex items-center overflow-hidden rounded-lg border border-slate-300 bg-white focus-within:border-[#6D28D9] focus-within:ring-1 focus-within:ring-[#6D28D9]">
+                                        <input
+                                          id={`${dayFieldId}-cruise-adult-${idx}`}
+                                          type="number"
+                                          min={0}
+                                          step="0.01"
+                                          disabled={day.cruise.type === "NO_CRUISE"}
+                                          value={day.cruise.type === "NO_CRUISE" ? "" : (day.cruise.adult_price || "")}
+                                          onChange={(e) =>
+                                            updateDay(idx, {
+                                              cruise: {
+                                                ...day.cruise!,
+                                                adult_price: Math.max(0, Number(e.target.value) || 0),
+                                              },
+                                            })
+                                          }
+                                          placeholder="0"
+                                          className="w-full min-w-0 bg-transparent px-2 py-2 text-sm text-slate-900 focus:outline-none disabled:bg-slate-100 disabled:text-slate-400"
+                                        />
+                                        <span className="shrink-0 text-xs font-bold text-slate-400 px-1">×</span>
+                                        <input
+                                          type="number"
+                                          min={0}
+                                          disabled={day.cruise.type === "NO_CRUISE"}
+                                          aria-label={`Day ${idx + 1} cruise adults count`}
+                                          value={day.cruise.adults_count ?? Math.max(0, form.trip_details.adults || 0)}
+                                          onChange={(e) =>
+                                            updateDay(idx, {
+                                              cruise: {
+                                                ...day.cruise!,
+                                                adults_count: Math.max(0, Number(e.target.value) || 0),
+                                              },
+                                            })
+                                          }
+                                          className="w-11 shrink-0 border-l border-slate-200 bg-slate-50 px-1.5 py-2 text-center text-xs font-bold text-slate-800 focus:bg-white focus:outline-none disabled:text-slate-400"
+                                        />
+                                        <span className="shrink-0 border-l border-slate-200 bg-slate-50 px-2 py-2 text-xs font-semibold text-[#081F3A] tabular-nums">
+                                          ={" "}
+                                          {day.cruise.type === "NO_CRUISE"
+                                            ? 0
+                                            : (
+                                                Math.max(0, Number(day.cruise.adult_price) || 0) *
+                                                Math.max(0, day.cruise.adults_count ?? (form.trip_details.adults || 0))
+                                              ).toLocaleString("en-IN")}
+                                        </span>
+                                      </div>
+                                    </div>
+                                    <div className="sm:col-span-3">
+                                      <label className={labelClass} htmlFor={`${dayFieldId}-cruise-child-${idx}`}>
+                                        Children Price ({form.pricing_details.currency})
+                                      </label>
+                                      <div className="flex items-center overflow-hidden rounded-lg border border-slate-300 bg-white focus-within:border-[#6D28D9] focus-within:ring-1 focus-within:ring-[#6D28D9]">
+                                        <input
+                                          id={`${dayFieldId}-cruise-child-${idx}`}
+                                          type="number"
+                                          min={0}
+                                          step="0.01"
+                                          disabled={day.cruise.type === "NO_CRUISE"}
+                                          value={day.cruise.type === "NO_CRUISE" ? "" : (day.cruise.child_price || "")}
+                                          onChange={(e) =>
+                                            updateDay(idx, {
+                                              cruise: {
+                                                ...day.cruise!,
+                                                child_price: Math.max(0, Number(e.target.value) || 0),
+                                              },
+                                            })
+                                          }
+                                          placeholder="0"
+                                          className="w-full min-w-0 bg-transparent px-2 py-2 text-sm text-slate-900 focus:outline-none disabled:bg-slate-100 disabled:text-slate-400"
+                                        />
+                                        <span className="shrink-0 text-xs font-bold text-slate-400 px-1">×</span>
+                                        <input
+                                          type="number"
+                                          min={0}
+                                          disabled={day.cruise.type === "NO_CRUISE"}
+                                          aria-label={`Day ${idx + 1} cruise children count`}
+                                          value={day.cruise.children_count ?? Math.max(0, form.trip_details.children || 0)}
+                                          onChange={(e) =>
+                                            updateDay(idx, {
+                                              cruise: {
+                                                ...day.cruise!,
+                                                children_count: Math.max(0, Number(e.target.value) || 0),
+                                              },
+                                            })
+                                          }
+                                          className="w-11 shrink-0 border-l border-slate-200 bg-slate-50 px-1.5 py-2 text-center text-xs font-bold text-slate-800 focus:bg-white focus:outline-none disabled:text-slate-400"
+                                        />
+                                        <span className="shrink-0 border-l border-slate-200 bg-slate-50 px-2 py-2 text-xs font-semibold text-[#081F3A] tabular-nums">
+                                          ={" "}
+                                          {day.cruise.type === "NO_CRUISE"
+                                            ? 0
+                                            : (
+                                                Math.max(0, Number(day.cruise.child_price) || 0) *
+                                                Math.max(0, day.cruise.children_count ?? (form.trip_details.children || 0))
+                                              ).toLocaleString("en-IN")}
+                                        </span>
+                                      </div>
+                                    </div>
+                                    <div className="sm:col-span-1 flex justify-end">
+                                      <button
+                                        type="button"
+                                        onClick={() => updateDay(idx, { cruise: null })}
+                                        aria-label={`Remove Day ${idx + 1} cruise`}
+                                        className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition hover:bg-rose-50 hover:text-rose-600"
+                                      >
+                                        <X size={14} />
+                                      </button>
+                                    </div>
+                                  </div>
+                                )}
+
+                                {(day.activities ?? []).length === 0 && !day.cruise ? (
+                                  <p className="rounded-lg border border-dashed border-violet-200 bg-white px-3 py-2.5 text-xs text-slate-500">
+                                    No activities added for Day {idx + 1}. Click &ldquo;Add Activity&rdquo; to enter activity name, adult price, and children price.
+                                  </p>
+                                ) : (
+                                  <div className="space-y-2">
+                                    {(day.activities ?? []).map((act, actIdx) => (
+                                      <div
+                                        key={actIdx}
+                                        className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end rounded-lg border border-slate-200 bg-white p-2.5"
+                                      >
+                                        <div className="sm:col-span-5">
+                                          <label className={labelClass} htmlFor={`${dayFieldId}-act-name-${idx}-${actIdx}`}>
+                                            Activity Name
+                                          </label>
+                                          <input
+                                            id={`${dayFieldId}-act-name-${idx}-${actIdx}`}
+                                            type="text"
+                                            value={act.name}
+                                            onChange={(e) => {
+                                              const next = (day.activities ?? []).map((item, i) =>
+                                                i === actIdx ? { ...item, name: e.target.value } : item,
+                                              );
+                                              updateDay(idx, { activities: next });
+                                            }}
+                                            placeholder="e.g. Scuba Diving / Water Sports"
+                                            className={inputClass}
+                                          />
+                                        </div>
+                                        <div className="sm:col-span-3">
+                                          <label className={labelClass} htmlFor={`${dayFieldId}-act-adult-${idx}-${actIdx}`}>
+                                            Adult Price ({form.pricing_details.currency})
+                                          </label>
+                                          <div className="flex items-center overflow-hidden rounded-lg border border-slate-300 bg-white focus-within:border-[#6D28D9] focus-within:ring-1 focus-within:ring-[#6D28D9]">
+                                            <input
+                                              id={`${dayFieldId}-act-adult-${idx}-${actIdx}`}
+                                              type="number"
+                                              min={0}
+                                              step="0.01"
+                                              value={act.adult_price || ""}
+                                              onChange={(e) => {
+                                                const next = (day.activities ?? []).map((item, i) =>
+                                                  i === actIdx
+                                                    ? { ...item, adult_price: Math.max(0, Number(e.target.value) || 0) }
+                                                    : item,
+                                                );
+                                                updateDay(idx, { activities: next });
+                                              }}
+                                              placeholder="0"
+                                              className="w-full min-w-0 bg-transparent px-2 py-2 text-sm text-slate-900 focus:outline-none"
+                                            />
+                                            <span className="shrink-0 text-xs font-bold text-slate-400 px-1">×</span>
+                                            <input
+                                              type="number"
+                                              min={0}
+                                              aria-label={`Activity ${actIdx + 1} adults count`}
+                                              value={act.adults_count ?? Math.max(0, form.trip_details.adults || 0)}
+                                              onChange={(e) => {
+                                                const next = (day.activities ?? []).map((item, i) =>
+                                                  i === actIdx
+                                                    ? { ...item, adults_count: Math.max(0, Number(e.target.value) || 0) }
+                                                    : item,
+                                                );
+                                                updateDay(idx, { activities: next });
+                                              }}
+                                              className="w-11 shrink-0 border-l border-slate-200 bg-slate-50 px-1.5 py-2 text-center text-xs font-bold text-slate-800 focus:bg-white focus:outline-none"
+                                            />
+                                            <span className="shrink-0 border-l border-slate-200 bg-slate-50 px-2 py-2 text-xs font-semibold text-[#081F3A] tabular-nums">
+                                              ={" "}
+                                              {(
+                                                Math.max(0, Number(act.adult_price) || 0) *
+                                                Math.max(0, act.adults_count ?? (form.trip_details.adults || 0))
+                                              ).toLocaleString("en-IN")}
+                                            </span>
+                                          </div>
+                                        </div>
+                                        <div className="sm:col-span-3">
+                                          <label className={labelClass} htmlFor={`${dayFieldId}-act-child-${idx}-${actIdx}`}>
+                                            Children Price ({form.pricing_details.currency})
+                                          </label>
+                                          <div className="flex items-center overflow-hidden rounded-lg border border-slate-300 bg-white focus-within:border-[#6D28D9] focus-within:ring-1 focus-within:ring-[#6D28D9]">
+                                            <input
+                                              id={`${dayFieldId}-act-child-${idx}-${actIdx}`}
+                                              type="number"
+                                              min={0}
+                                              step="0.01"
+                                              value={act.child_price || ""}
+                                              onChange={(e) => {
+                                                const next = (day.activities ?? []).map((item, i) =>
+                                                  i === actIdx
+                                                    ? { ...item, child_price: Math.max(0, Number(e.target.value) || 0) }
+                                                    : item,
+                                                );
+                                                updateDay(idx, { activities: next });
+                                              }}
+                                              placeholder="0"
+                                              className="w-full min-w-0 bg-transparent px-2 py-2 text-sm text-slate-900 focus:outline-none"
+                                            />
+                                            <span className="shrink-0 text-xs font-bold text-slate-400 px-1">×</span>
+                                            <input
+                                              type="number"
+                                              min={0}
+                                              aria-label={`Activity ${actIdx + 1} children count`}
+                                              value={act.children_count ?? Math.max(0, form.trip_details.children || 0)}
+                                              onChange={(e) => {
+                                                const next = (day.activities ?? []).map((item, i) =>
+                                                  i === actIdx
+                                                    ? { ...item, children_count: Math.max(0, Number(e.target.value) || 0) }
+                                                    : item,
+                                                );
+                                                updateDay(idx, { activities: next });
+                                              }}
+                                              className="w-11 shrink-0 border-l border-slate-200 bg-slate-50 px-1.5 py-2 text-center text-xs font-bold text-slate-800 focus:bg-white focus:outline-none"
+                                            />
+                                            <span className="shrink-0 border-l border-slate-200 bg-slate-50 px-2 py-2 text-xs font-semibold text-[#081F3A] tabular-nums">
+                                              ={" "}
+                                              {(
+                                                Math.max(0, Number(act.child_price) || 0) *
+                                                Math.max(0, act.children_count ?? (form.trip_details.children || 0))
+                                              ).toLocaleString("en-IN")}
+                                            </span>
+                                          </div>
+                                        </div>
+                                        <div className="sm:col-span-1 flex justify-end">
+                                          <button
+                                            type="button"
+                                            aria-label={`Remove activity ${actIdx + 1}`}
+                                            onClick={() =>
+                                              updateDay(idx, {
+                                                activities: (day.activities ?? []).filter((_, i) => i !== actIdx),
+                                              })
+                                            }
+                                            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-red-200 bg-white text-red-600 hover:bg-red-50 transition"
+                                          >
+                                            <X size={15} />
+                                          </button>
+                                        </div>
+                                      </div>
+                                    ))}
+                                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-violet-200 bg-violet-50/70 px-3 py-2 text-xs font-semibold text-violet-950">
+                                      <span>
+                                        Calculated for {form.trip_details.adults} Adult(s) &amp; {form.trip_details.children} Child(ren)
+                                      </span>
+                                      <span className="text-violet-700">
+                                        Day Activities Total: {form.pricing_details.currency}{" "}
+                                        {(
+                                          getDayCruiseTotal(
+                                            day.cruise,
+                                            form.trip_details.adults || 0,
+                                            form.trip_details.children || 0,
+                                          ) +
+                                          (day.activities ?? []).reduce(
+                                            (sum, act) =>
+                                              sum +
+                                              Math.max(0, Number(act.adult_price) || 0) *
+                                                Math.max(0, act.adults_count ?? (form.trip_details.adults || 0)) +
+                                              Math.max(0, Number(act.child_price) || 0) *
+                                                Math.max(0, act.children_count ?? (form.trip_details.children || 0)),
+                                            0,
+                                          )
+                                        ).toFixed(2)}
+                                      </span>
+                                    </div>
+                                  </div>
+                                )}
+                                </div>
+                              </details>
                               <div className="md:col-span-3">
-                                {/* 4. Day Images (4 max, 2x2 / 1x4) */}
+                                {/* 4. Day Images (4 max, 2x2 / 1x2 / 1x4) */}
                                 <DayImagesEditor
                                   dayNumber={idx + 1}
                                   images={day.images ?? []}
@@ -2527,13 +3235,16 @@ export default function ItineraryBuilder({
           </div>
 
           <div>
-            <label className={labelClass}>Total Hotel Charges ({form.pricing_details.currency})</label>
+            <label className={labelClass}>Total Hotel Charges ({form.pricing_details.currency}) · Auto</label>
             <input
               type="text"
               readOnly
               value={quotation.hotels.toFixed(2)}
               className={`${inputClass} bg-slate-100 text-slate-800 font-bold tabular-nums`}
             />
+            <p className="mt-1 text-[11px] text-slate-500">
+              Calculated from Day-wise Hotel &amp; Stay (One Day Rate × Rooms × Nights)
+            </p>
           </div>
 
           <div>
@@ -2716,61 +3427,62 @@ export default function ItineraryBuilder({
         </div>
       </section>
 
-      {/* Payment Option */}
+      {/* Company Bank Account Details */}
       <div className="rounded-xl border border-emerald-200/80 border-l-4 border-l-emerald-500 bg-emerald-50/25 p-4 sm:p-5 shadow-2xs space-y-3">
         <h4 className="border-b border-emerald-200/60 pb-2 text-xs font-bold uppercase tracking-wider text-emerald-950">
-          Payment Option
+          Company Bank Account Details
         </h4>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
-            <label className={labelClass}>Payment Option / Mode</label>
-            <input
-              type="text"
-              value={form.pricing_details.payment_option ?? ""}
-              onChange={(e) =>
-                setForm((prev) => ({
-                  ...prev,
-                  pricing_details: { ...prev.pricing_details, payment_option: e.target.value },
-                }))
-              }
-              placeholder="e.g. UPI / Bank Transfer / 50% Advance + Balance before tour"
-              className={inputClass}
-            />
-          </div>
-          <div>
-            <label className={labelClass}>Advance Booking Amount ({form.pricing_details.currency})</label>
-            <input
-              type="number"
-              min={0}
-              value={form.pricing_details.advance_amount}
-              onChange={(e) =>
-                setForm((prev) => ({
-                  ...prev,
-                  pricing_details: {
-                    ...prev.pricing_details,
-                    advance_amount: Math.max(0, Number(e.target.value) || 0),
-                  },
-                }))
-              }
-              className={inputClass}
-            />
-          </div>
-        </div>
-        <div>
-          <label className={labelClass}>Payment Notes</label>
-          <textarea
-            rows={2}
-            value={form.pricing_details.payment_notes}
-            onChange={(e) =>
-              setForm((prev) => ({
-                ...prev,
-                pricing_details: { ...prev.pricing_details, payment_notes: e.target.value },
-              }))
-            }
-            placeholder="Bank details, UPI, or installment notes..."
-            className={inputClass}
-          />
-        </div>
+        {(() => {
+          const bank = getItineraryBankDetails(form);
+          const updateBank = (patch: Partial<typeof bank>) =>
+            setForm((prev) => ({
+              ...prev,
+              pricing_details: {
+                ...prev.pricing_details,
+                bank_details: {
+                  ...getItineraryBankDetails(prev),
+                  ...patch,
+                },
+              },
+            }));
+          const bankRows: { key: keyof typeof bank; label: string; bold?: boolean }[] = [
+            { key: "beneficiary_name", label: "Beneficiary Name" },
+            { key: "bank_name", label: "Bank Name" },
+            { key: "account_no", label: "Account No", bold: true },
+            { key: "ifsc_code", label: "IFSC Code" },
+            { key: "currency", label: "Currency" },
+            { key: "branch_address", label: "Branch Address" },
+          ];
+          return (
+            <div className="overflow-x-auto bg-white">
+              <table className="w-full border-collapse border border-slate-800 text-xs sm:text-sm">
+                <tbody>
+                  {bankRows.map((row) => (
+                    <tr key={row.key}>
+                      <th
+                        scope="row"
+                        className="w-2/5 border border-slate-800 px-3 py-2 text-left font-bold text-[#1e4e79]"
+                      >
+                        {row.label}
+                      </th>
+                      <td className="border border-slate-800 p-1">
+                        <input
+                          type="text"
+                          aria-label={row.label}
+                          value={bank[row.key]}
+                          onChange={(e) => updateBank({ [row.key]: e.target.value })}
+                          className={`w-full rounded px-2 py-1.5 text-xs sm:text-sm focus:bg-emerald-50/40 focus:outline-none ${
+                            row.bold ? "font-bold text-[#1e4e79]" : "text-slate-800"
+                          }`}
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          );
+        })()}
       </div>
     </div>
   )
@@ -3059,70 +3771,6 @@ export default function ItineraryBuilder({
         </div>
       </div>
 
-      {/* Cover Background Image Picker */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-violet-200/80 border-l-4 border-l-violet-500 bg-violet-50/35 px-4 py-3 shadow-2xs print:hidden">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-violet-950">Cover Background:</span>
-          {[
-            { label: "Goa Beach (HD)", value: "/images/cover-goa-hd.jpg", theme: "light" as const },
-            { label: "City Skyline (HD)", value: "/images/cover-skyline-hd.jpg", theme: "light" as const },
-            { label: "Hills / Ooty", value: "/ooty.jpg.jpg", theme: "dark" as const },
-            { label: "Dark Navy", value: "", theme: "light" as const },
-          ].map((preset) => {
-            const active = (form.package_info.cover_image ?? "") === preset.value;
-            return (
-              <button
-                key={preset.label}
-                type="button"
-                onClick={() =>
-                  setForm((prev) => ({
-                    ...prev,
-                    package_info: {
-                      ...prev.package_info,
-                      cover_image: preset.value,
-                      cover_text_theme: preset.theme,
-                    },
-                  }))
-                }
-                className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${active
-                  ? "border-[#6D28D9] bg-[#6D28D9] text-white shadow-xs"
-                  : "border-slate-300 bg-white text-slate-700 hover:bg-violet-50 hover:border-violet-300"
-                  }`}
-              >
-                {preset.label}
-              </button>
-            );
-          })}
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() =>
-              setForm((prev) => ({
-                ...prev,
-                package_info: {
-                  ...prev.package_info,
-                  cover_text_theme: prev.package_info.cover_text_theme === "dark" ? "light" : "dark",
-                },
-              }))
-            }
-            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-50"
-          >
-            Text: {form.package_info.cover_text_theme === "dark" ? "Dark Navy" : "White"}
-          </button>
-          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#6D28D9] px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-violet-800">
-            <Upload size={13} />
-            Upload Background Image
-            <input
-              type="file"
-              accept="image/*"
-              onChange={handleCoverImageUpload}
-              className="hidden"
-            />
-          </label>
-        </div>
-      </div>
-
       <div className="space-y-4">
         {selectedLead && <ItineraryLeadDetails lead={selectedLead} />}
         <StepSixPagePreview
@@ -3223,21 +3871,26 @@ export default function ItineraryBuilder({
                 <option value="CUSTOM">Bg: Custom Uploaded</option>
               )}
             </select>
-            <button
-              type="button"
-              onClick={() =>
+            <select
+              aria-label="Cover text color"
+              value={form.package_info.cover_text_theme ?? "light"}
+              onChange={(e) =>
                 setForm((prev) => ({
                   ...prev,
                   package_info: {
                     ...prev.package_info,
-                    cover_text_theme: prev.package_info.cover_text_theme === "dark" ? "light" : "dark",
+                    cover_text_theme: e.target.value as CoverTextColor,
                   },
                 }))
               }
-              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
             >
-              Text: {form.package_info.cover_text_theme === "dark" ? "Dark" : "White"}
-            </button>
+              {COVER_TEXT_COLORS.map((c) => (
+                <option key={c.id} value={c.id}>
+                  Text: {c.label}
+                </option>
+              ))}
+            </select>
             <label className="cursor-pointer rounded-lg border border-violet-300 bg-violet-50 px-2.5 py-1.5 text-xs font-semibold text-violet-700 hover:bg-violet-100">
               Change Bg
               <input
@@ -3246,6 +3899,23 @@ export default function ItineraryBuilder({
                 onChange={handleCoverImageUpload}
                 className="hidden"
               />
+            </label>
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">
+              <input
+                type="checkbox"
+                checked={Boolean(form.package_info.show_feedback_page)}
+                onChange={(e) =>
+                  setForm((prev) => ({
+                    ...prev,
+                    package_info: {
+                      ...prev.package_info,
+                      show_feedback_page: e.target.checked,
+                    },
+                  }))
+                }
+                className="h-3.5 w-3.5 rounded border-slate-300 text-[#6D28D9] focus:ring-[#6D28D9]"
+              />
+              Feedback Page
             </label>
           </div>
           <div className="flex flex-wrap items-center gap-2">

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/app/lib/prisma";
 import { cookies } from "next/headers";
 import { decrypt } from "@/app/lib/auth";
+import { sendPushNotification } from "@/app/lib/push";
 
 export async function POST(request: Request) {
   try {
@@ -93,8 +94,42 @@ export async function POST(request: Request) {
         await tx.leadActivity.createMany({ data: activities });
       }
 
+      for (const lead of existingLeads) {
+        await tx.notification.upsert({
+          where: {
+            external_task_id_event_type: {
+              external_task_id: `${lead.id}_TL`,
+              event_type: "LEAD_ASSIGNED",
+            },
+          },
+          update: {
+            user_id: team_leader_id,
+            employee_id: team_leader_id,
+            title: "New Lead Assigned to Team",
+            message: `New lead assigned: ${lead.customer_name}\nLead No: ${lead.lead_number}\nDestination: ${lead.destination || "N/A"}\nTravel Date: ${lead.travel_date || "N/A"}`,
+            is_read: false,
+          },
+          create: {
+            user_id: team_leader_id,
+            employee_id: team_leader_id,
+            event_type: "LEAD_ASSIGNED",
+            external_task_id: `${lead.id}_TL`,
+            title: "New Lead Assigned to Team",
+            message: `New lead assigned: ${lead.customer_name}\nLead No: ${lead.lead_number}\nDestination: ${lead.destination || "N/A"}\nTravel Date: ${lead.travel_date || "N/A"}`,
+            lead_id: lead.id,
+            is_read: false,
+          },
+        });
+      }
+
       return { updatedCount: existingLeads.length };
     });
+
+    sendPushNotification(team_leader_id, {
+      title: "Aspire CRM - Leads Assigned to Team",
+      body: `${existingLeads.length} lead${existingLeads.length === 1 ? " has" : "s have"} been assigned to your team.`,
+      url: "/dashboard/leads",
+    }).catch(console.error);
 
     return NextResponse.json({ success: true, ...result });
   } catch (error) {

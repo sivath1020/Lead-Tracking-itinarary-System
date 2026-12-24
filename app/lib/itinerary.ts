@@ -27,11 +27,65 @@ export type ItineraryPageMode = "AUTO" | "COMPACT" | "DETAILED";
 
 export const DAY_MEAL_PLANS = ["EP (Room Only)", "CP (Breakfast Only)", "MAP (Breakfast & Dinner)", "AP (All Meals)"] as const;
 
+export interface DayActivityItem {
+  name: string;
+  adult_price: number;
+  adults_count?: number;
+  child_price: number;
+  children_count?: number;
+}
+
+export function formatDayActivitySentence(
+  act: DayActivityItem,
+  currency = "INR",
+): string {
+  void currency;
+  const name = act.name.trim();
+  if (!name) return "";
+  return `Enjoy ${name} activity as part of your scheduled sightseeing experience.`;
+}
+
+export type DayCruiseType = "DINNER_CRUISE" | "SUNSET_CRUISE" | "NO_CRUISE";
+
+export interface DayCruiseItem {
+  type: DayCruiseType;
+  price?: number;
+  adult_price?: number;
+  adults_count?: number;
+  child_price?: number;
+  children_count?: number;
+}
+
+export function getDayCruiseTotal(
+  cruise: DayCruiseItem | null | undefined,
+  defaultAdults: number,
+  defaultChildren: number,
+): number {
+  if (!cruise || cruise.type === "NO_CRUISE") return 0;
+  if (cruise.adult_price !== undefined || cruise.child_price !== undefined) {
+    const effAdults = Math.max(0, cruise.adults_count ?? defaultAdults);
+    const effChildren = Math.max(0, cruise.children_count ?? defaultChildren);
+    return (
+      Math.max(0, Number(cruise.adult_price) || 0) * effAdults +
+      Math.max(0, Number(cruise.child_price) || 0) * effChildren
+    );
+  }
+  return Math.max(0, Number(cruise.price) || 0);
+}
+
+export function getDayCruiseSentence(cruise?: DayCruiseItem | null): string {
+  if (!cruise || cruise.type === "NO_CRUISE") return "";
+  const label = cruise.type === "SUNSET_CRUISE" ? "Sunset Cruise" : "Dinner Cruise";
+  return `Enjoy ${label} as part of your scheduled sightseeing experience.`;
+}
+
 export interface ItineraryDay {
   title: string;
   notes: string;
   location?: string;
   master_location_id?: string;
+  master_location_ids?: string[];
+  sightseeing_format?: "paragraph" | "keypoints";
   intro?: string;
   closing?: string;
   meals?: string;
@@ -42,6 +96,8 @@ export interface ItineraryDay {
   transport_note?: string;
   transport?: DayTransport;
   hotel_stay?: DayHotelStay;
+  activities?: DayActivityItem[];
+  cruise?: DayCruiseItem | null;
   images?: string[];
   image_layout?: "2x2" | "1x2" | "1x4";
 }
@@ -55,22 +111,39 @@ export function isQuickBuilderSentence(line: string): boolean {
   );
 }
 
-export function splitDayNotes(notes: string): { paragraphs: string[]; points: string[] } {
+export function splitDayNotes(
+  notes: string,
+  sightseeingFormat?: "paragraph" | "keypoints",
+): { paragraphs: string[]; points: string[] } {
   const lines = (notes || "")
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter(Boolean);
   const paragraphs: string[] = [];
   const points: string[] = [];
+  const mergedParagraphParts: string[] = [];
+
   for (const line of lines) {
+    const isExplicitBullet = /^[•*-]\s+/.test(line);
     const cleaned = line.replace(/^[•*-]\s+/, "").trim();
     if (!cleaned) continue;
-    if (isQuickBuilderSentence(cleaned)) {
+    if (!isExplicitBullet && isQuickBuilderSentence(cleaned)) {
+      if (mergedParagraphParts.length > 0) {
+        paragraphs.push(mergedParagraphParts.join(" "));
+        mergedParagraphParts.length = 0;
+      }
       paragraphs.push(cleaned);
+    } else if (!isExplicitBullet && sightseeingFormat === "paragraph") {
+      mergedParagraphParts.push(cleaned);
     } else {
       points.push(cleaned);
     }
   }
+
+  if (mergedParagraphParts.length > 0) {
+    paragraphs.push(mergedParagraphParts.join(" "));
+  }
+
   return { paragraphs, points };
 }
 
@@ -170,30 +243,10 @@ export function getDayHotelSentence(day: ItineraryDay): string {
   if (stay.sentence !== undefined) return stay.sentence;
   const name = day.hotel?.trim();
   const duration = `for ${stay.nights} ${stay.nights === 1 ? "night" : "nights"}`;
-  const allocations = getDayHotelAllocations(stay);
-  const roomsText =
-    allocations.length > 1
-      ? allocations
-          .map((item) => {
-            const label =
-              item.bed_sharing === "Custom"
-                ? (item.custom_bed_label ?? "").trim() || "Custom"
-                : item.bed_sharing;
-            return `${item.rooms} × ${label} ${item.rooms === 1 ? "room" : "rooms"}`;
-          })
-          .join(" + ")
-      : (() => {
-          const only = allocations[0];
-          const label =
-            only.bed_sharing === "Custom"
-              ? (only.custom_bed_label ?? "").trim() || stay.room_type.trim()
-              : only.bed_sharing || stay.room_type.trim();
-          return `${only.rooms} ${label ? `${label} ` : ""}${only.rooms === 1 ? "room" : "rooms"}`;
-        })();
   const location = stay.location.trim() ? ` in ${stay.location.trim()}` : "";
   const details = `Stay at ${name || "the hotel"}${location}`;
   if (!day.hotel_stay) return name ? `${details}.` : "";
-  return `${details} ${duration} in ${roomsText}.`;
+  return `${details} ${duration}.`;
 }
 
 export interface ItineraryCustomerDetails {
@@ -531,6 +584,36 @@ export interface ItineraryActivityItem {
   price: number;
 }
 
+export interface ItineraryBankDetails {
+  beneficiary_name: string;
+  bank_name: string;
+  account_no: string;
+  ifsc_code: string;
+  currency: string;
+  branch_address: string;
+}
+
+export const DEFAULT_BANK_DETAILS: ItineraryBankDetails = {
+  beneficiary_name: "ASPIRE TOURISM INDIA PVT. LTD.",
+  bank_name: "IDFC FIRST Bank",
+  account_no: "10281610523",
+  ifsc_code: "IDFB0080536",
+  currency: "INR",
+  branch_address: "Avinashi Road, Coimbatore, Tamil Nadu 641018.",
+};
+
+export function getItineraryBankDetails(form: ItineraryFormState): ItineraryBankDetails {
+  const b = form.pricing_details.bank_details;
+  return {
+    beneficiary_name: b?.beneficiary_name ?? DEFAULT_BANK_DETAILS.beneficiary_name,
+    bank_name: b?.bank_name ?? DEFAULT_BANK_DETAILS.bank_name,
+    account_no: b?.account_no ?? DEFAULT_BANK_DETAILS.account_no,
+    ifsc_code: b?.ifsc_code ?? DEFAULT_BANK_DETAILS.ifsc_code,
+    currency: b?.currency ?? DEFAULT_BANK_DETAILS.currency,
+    branch_address: b?.branch_address ?? DEFAULT_BANK_DETAILS.branch_address,
+  };
+}
+
 export interface ItineraryPricingDetails {
   currency: string;
   per_adult_cost: number;
@@ -540,6 +623,7 @@ export interface ItineraryPricingDetails {
   activities?: ItineraryActivityItem[];
   profit?: number;
   payment_option?: string;
+  bank_details?: Partial<ItineraryBankDetails>;
   tax_percent: number;
   discount: number;
   manual_total_override: number | null;
@@ -548,9 +632,40 @@ export interface ItineraryPricingDetails {
   payment_notes: string;
 }
 
+export type CoverTextColor =
+  | "light"
+  | "dark"
+  | "red"
+  | "blue"
+  | "yellow"
+  | "green"
+  | "orange"
+  | "purple";
+
+export const COVER_TEXT_COLORS: {
+  id: CoverTextColor;
+  label: string;
+  hex: string;
+}[] = [
+  { id: "light", label: "White", hex: "#ffffff" },
+  { id: "dark", label: "Dark Navy", hex: "#081F3A" },
+  { id: "red", label: "Red", hex: "#dc2626" },
+  { id: "blue", label: "Blue", hex: "#2563eb" },
+  { id: "yellow", label: "Yellow", hex: "#facc15" },
+  { id: "green", label: "Green", hex: "#16a34a" },
+  { id: "orange", label: "Orange", hex: "#f97316" },
+  { id: "purple", label: "Purple", hex: "#7c3aed" },
+];
+
+export function getCoverTextHex(theme?: string | null): string {
+  const found = COVER_TEXT_COLORS.find((c) => c.id === theme);
+  return found ? found.hex : "#ffffff";
+}
+
 export interface ItineraryPackageInfo {
   cover_image?: string;
-  cover_text_theme?: "light" | "dark";
+  cover_text_theme?: CoverTextColor;
+  show_feedback_page?: boolean;
   highlights: string;
   inclusions: string[];
   exclusions: string[];
@@ -595,6 +710,12 @@ export interface LeadOptionForItinerary {
   destination_type?: string | null;
   departure_city?: string | null;
   travel_date?: string | null;
+  hotel_category?: string | null;
+  hotel_preference?: string | null;
+  season_type?: string | null;
+  vehicle_preference?: string | null;
+  pickup_location?: string | null;
+  drop_location?: string | null;
   adults?: number | null;
   children?: number | null;
   child_ages?: unknown;
@@ -631,13 +752,18 @@ export const DEFAULT_EXCLUSIONS: string[] = [
 ];
 
 export const DEFAULT_TERMS_CONDITIONS =
-  "1. Standard hotel check-in is 2:00 PM and check-out is 11:00 AM.\n2. Rates are subject to availability at the time of confirmation.\n3. All guests must carry valid government photo ID (Passport for international travel).";
+  "Tour Payment by Guest:\n" +
+  "• The guest will have to make the 50% payment for confirming the services.\n" +
+  "• The guest will have to make the full payment before tour departure.\n" +
+  "• Any Hike in visa fee/VFS fees or increases in government tax are not under the company's control. Therefore, any such additional charges shall be paid by the guest.\n" +
+  "Payments can be made by Cheque, Demand Draft, NEFT, RTGS or IMPS. Cheque/Demand Draft should be in favour of “ASPIRE TOURISM INDIA PVT. LTD.”";
 
 export const DEFAULT_CANCELLATION_POLICY =
-  "• 30+ days prior to travel: 10% of package cost\n• 15–29 days prior to travel: 25% of package cost\n• 7–14 days prior to travel: 50% of package cost\n• Less than 7 days / No-show: 100% non-refundable";
+  "• If the guest decides to cancel the tour for any reason whatsoever, then she/he shall give a written application to the company within a specified time limit along with the original receipt issued by the Company. Such cancellation will attract the cancellation charges stated hereunder.\n" +
+  "• Cancellation charges will be calculated on Gross Tour cost and the cancellation charges shall depend on the date of departure & the date of cancellation.";
 
 export const DEFAULT_BOOKING_POLICY =
-  "• 25% advance payment at the time of booking confirmation\n• 50% payment 21 days before departure\n• Balance 25% payment 7 days prior to travel date";
+  "Payments can be made by Cheque, Demand Draft, NEFT, RTGS or IMPS. Cheque/Demand Draft should be in favour of “ASPIRE TOURISM INDIA PVT. LTD.”";
 
 export function getQuotationPricing(form: ItineraryFormState) {
   const { pricing_details: pricing, trip_details: trip, transport_details: transportDetails, days } = form;
@@ -651,10 +777,38 @@ export function getQuotationPricing(form: ItineraryFormState) {
     dayTransportTotal === 0 && transport > 0 && pricing.extra_bed_cost === transport;
   const packageCharges = Math.max(0, trip.adults) * pricing.per_adult_cost +
     Math.max(0, trip.children) * pricing.per_child_cost + (legacyTransportInAddOns ? 0 : pricing.extra_bed_cost);
-  const hotels = days.reduce((total, day) => total + calculateHotelSubtotal(getDayHotelStay(day)), 0);
-  const activitiesTotal = Math.round(
-    (pricing.activities ?? []).reduce((sum, item) => sum + Math.max(0, Number(item.price) || 0), 0) * 100
-  ) / 100;
+  const hotels = days.reduce(
+    (total, day, idx) =>
+      days.length > 1 && idx === days.length - 1
+        ? total
+        : total + calculateHotelSubtotal(getDayHotelStay(day)),
+    0,
+  );
+  const pricingActivitiesTotal = (pricing.activities ?? []).reduce(
+    (sum, item) => sum + Math.max(0, Number(item.price) || 0),
+    0,
+  );
+  const adultsCount = Math.max(0, Number(trip.adults) || 0);
+  const childrenCount = Math.max(0, Number(trip.children) || 0);
+  const dayActivitiesTotal = days.reduce(
+    (sum, day) =>
+      sum +
+      getDayCruiseTotal(day.cruise, adultsCount, childrenCount) +
+      (day.activities ?? []).reduce(
+        (daySum, act) => {
+          const effAdults = Math.max(0, act.adults_count ?? adultsCount);
+          const effChildren = Math.max(0, act.children_count ?? childrenCount);
+          return (
+            daySum +
+            Math.max(0, Number(act.adult_price) || 0) * effAdults +
+            Math.max(0, Number(act.child_price) || 0) * effChildren
+          );
+        },
+        0,
+      ),
+    0,
+  );
+  const activitiesTotal = Math.round((pricingActivitiesTotal + dayActivitiesTotal) * 100) / 100;
   const profit = Math.round(Math.max(0, Number(pricing.profit) || 0) * 100) / 100;
   const gross = transport + hotels + packageCharges + activitiesTotal + profit;
   const discount = Math.min(gross, Math.max(0, pricing.discount));
@@ -714,9 +868,9 @@ export function createEmptyItineraryState(
     },
     transport_details: {
       mode: "Private Cab",
-      pickup_location: lead?.departure_city ?? "",
-      dropoff_location: dest,
-      vehicle_type: "",
+      pickup_location: lead?.pickup_location?.trim() || lead?.departure_city || "",
+      dropoff_location: lead?.drop_location?.trim() || dest,
+      vehicle_type: lead?.vehicle_preference?.trim() || "",
       ac_type: "AC",
       estimated_km: 0,
       transport_days: 4,
@@ -738,8 +892,24 @@ export function createEmptyItineraryState(
       {
         title: dest ? `Arrival in ${dest}` : "Day 1: Arrival & Check-in",
         notes: "",
-        hotel: "",
-        transport_note: "",
+        hotel: lead?.hotel_preference?.trim() || "",
+        hotel_stay: lead?.hotel_preference?.trim() || lead?.hotel_category?.trim()
+          ? {
+              enabled: Boolean(lead?.hotel_preference?.trim()),
+              location: dest,
+              hotel_category: lead?.hotel_category?.trim() || undefined,
+              season_type:
+                lead?.season_type === "off-season" || lead?.season_type === "seasonal"
+                  ? lead.season_type
+                  : undefined,
+              bed_sharing: "2 Bed Sharing",
+              room_type: "2 Bed Sharing",
+              rooms: 1,
+              nights: 1,
+              nightly_rate: 0,
+            }
+          : undefined,
+        transport_note: lead?.vehicle_preference?.trim() || "",
       },
     ],
     pricing_details: {
@@ -753,10 +923,12 @@ export function createEmptyItineraryState(
       total_cost: 0,
       advance_amount: 0,
       payment_notes: "",
+      bank_details: { ...DEFAULT_BANK_DETAILS },
     },
     package_info: {
       cover_image: "/images/cover-goa-hd.jpg",
       cover_text_theme: "light",
+      show_feedback_page: false,
       highlights: "",
       inclusions: [...DEFAULT_INCLUSIONS],
       exclusions: [...DEFAULT_EXCLUSIONS],
