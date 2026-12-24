@@ -26,9 +26,9 @@ async function main() {
   try {
     const userCount = await prisma.user.count();
     if (userCount === 0) {
-      let branch = await prisma.branch.findFirst({ where: { name: "Coimbatore" } });
+      let branch = await prisma.branch.findFirst({ where: { branch_name: "Coimbatore" } });
       if (!branch) {
-        branch = await prisma.branch.create({ data: { name: "Coimbatore" } });
+        branch = await prisma.branch.create({ data: { branch_name: "Coimbatore" } });
       }
 
       const passwordHash = await bcrypt.hash("Admin@123", 10);
