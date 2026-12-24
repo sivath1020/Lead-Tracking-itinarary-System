@@ -2,7 +2,23 @@ const { execSync } = require("child_process");
 const { PrismaClient } = require("@prisma/client");
 const bcrypt = require("bcryptjs");
 
-const GOA_LOCATIONS = ["Goa", "North Goa", "South Goa"];
+const GOA_LOCATIONS = [
+  {
+    name: "Goa",
+    parent: null,
+    description: "Goa coastal holiday destination covering North Goa and South Goa.",
+  },
+  {
+    name: "North Goa",
+    parent: "Goa",
+    description: "North Goa beaches, forts, and vibrant coastal stays.",
+  },
+  {
+    name: "South Goa",
+    parent: "Goa",
+    description: "South Goa heritage churches, waterfalls, and serene beaches.",
+  },
+];
 
 const GOA_HOTELS = [
   {
@@ -172,16 +188,27 @@ const VEHICLES = [
 
 async function upsertMasterData(prisma) {
   const locationMap = new Map();
-  for (const locName of GOA_LOCATIONS) {
+  for (const locDef of GOA_LOCATIONS) {
+    const parentId = locDef.parent ? locationMap.get(locDef.parent) || null : null;
     let loc = await prisma.itineraryMasterEntry.findFirst({
-      where: { kind: "LOCATION", name: locName },
+      where: { kind: "LOCATION", name: locDef.name },
     });
-    if (!loc) {
+    if (loc) {
+      loc = await prisma.itineraryMasterEntry.update({
+        where: { id: loc.id },
+        data: { locationId: parentId, description: locDef.description },
+      });
+    } else {
       loc = await prisma.itineraryMasterEntry.create({
-        data: { kind: "LOCATION", name: locName, description: `${locName} destination` },
+        data: {
+          kind: "LOCATION",
+          name: locDef.name,
+          locationId: parentId,
+          description: locDef.description,
+        },
       });
     }
-    locationMap.set(locName, loc.id);
+    locationMap.set(locDef.name, loc.id);
   }
 
   for (const hotel of GOA_HOTELS) {
